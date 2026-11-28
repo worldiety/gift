@@ -1695,6 +1695,11 @@
             "synopsis": "Lookup returns the entry index for a glyph, rasterising and packing it if it is not cached yet, and reports whether the glyph could be resolved at all."
           },
           {
+            "name": "LookupTone",
+            "signature": "LookupTone(g render.Glyph, scale float32, c render.Color) (int32, bool)",
+            "synopsis": "LookupTone is GlyphAtlas.Lookup for a glyph drawn in colour c."
+          },
+          {
             "name": "Page",
             "signature": "Page(i int32) *eb.Image",
             "synopsis": "Page returns the image an entry lives on."
