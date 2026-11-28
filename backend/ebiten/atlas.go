@@ -81,11 +81,76 @@ const (
 // section 7, rules out subpixel positioning, internal/text rounds glyph
 // origins to whole pixels, and a phase field here would silently multiply the
 // number of entries by four while claiming to be an optimisation.
+//
+// The tone is in the key because the coverage is corrected for it before it
+// is uploaded; see [textTone]. A glyph drawn both light and dark occupies two
+// entries, which in practice means a dark theme with a few dark labels on
+// light badges, and the other way round.
 type glyphKey struct {
 	font render.FontID
 	size int32
 	id   render.GlyphID
+	tone textTone
 }
+
+// textTone says whether a run of glyphs is drawn light or dark, which is all
+// the coverage correction needs to know about its colour.
+//
+// # Why coverage needs correcting at all
+//
+// The rasteriser produces geometric coverage: a pixel half covered by the
+// outline gets 128. The renderer blends that coverage in sRGB space, as every
+// GPU path in gift does, and sRGB is not linear in light. Blending light text
+// over a dark background at half coverage therefore yields a pixel that looks
+// much darker than half way, and the antialiased edges of every stem vanish:
+// light on dark text looks thin, grey and hard to read. Dark text over a light
+// background errs the other way, slightly bolder, which is far less visible
+// and is how unhinted text has always looked on most desktops.
+//
+// Native text stacks answer this with gamma and contrast correction of the
+// coverage that depends on the luminance of the text colour (Skia, DirectWrite
+// and FreeType's stem darkening are all variants of the same idea). gift does
+// the simple version: light text gets its coverage raised to the power
+// 1/[lightTextGamma] before upload, dark text keeps it as rasterised. The
+// correction lives in the mask and not in a shader because the glyph material
+// is a plain textured quad, and a lookup table applied once per rasterised
+// glyph costs nothing in the frame path.
+type textTone uint8
+
+const (
+	toneDark textTone = iota
+	toneLight
+)
+
+// lightTextGamma is the exponent the coverage of light text is corrected by.
+// It was chosen by eye on IBM Plex Mono and Inter at 13 to 17 points on a 1x
+// and a 2x display: 1.4 still reads thin on a dark background, 2.2 starts to
+// fill the counters of small letters.
+const lightTextGamma = 1.8
+
+// toneOf classifies a premultiplied colour by its relative luminance. The
+// threshold is the middle of the sRGB range, which is where the blend error
+// changes sign.
+func toneOf(c render.Color) textTone {
+	if c.A <= 0 {
+		return toneDark
+	}
+	if (0.2126*c.R+0.7152*c.G+0.0722*c.B)/c.A > 0.5 {
+		return toneLight
+	}
+	return toneDark
+}
+
+// coverageLUT maps rasterised coverage to uploaded coverage, per tone. The
+// table for dark text is the identity, so a dark glyph is uploaded exactly as
+// it was before tones existed.
+var coverageLUT = func() (t [2][256]byte) {
+	for i := range 256 {
+		t[toneDark][i] = byte(i)
+		t[toneLight][i] = byte(math.Round(255 * math.Pow(float64(i)/255, 1/lightTextGamma)))
+	}
+	return t
+}()
 
 // glyphEntry is one packed glyph.
 //
@@ -279,6 +344,13 @@ const glyphPad = 1
 // one float32 multiply per glyph, hoisted out of the loop by the caller for
 // the scale itself.
 func (a *GlyphAtlas) Lookup(g render.Glyph, scale float32) (int32, bool) {
+	return a.LookupTone(g, scale, render.Color{})
+}
+
+// LookupTone is [GlyphAtlas.Lookup] for a glyph drawn in colour c. The colour
+// only selects the coverage correction, light or dark; see [textTone]. The
+// entry still holds coverage and serves every colour of the same tone.
+func (a *GlyphAtlas) LookupTone(g render.Glyph, scale float32, c render.Color) (int32, bool) {
 	if !(g.Size > 0) {
 		return 0, false
 	}
@@ -288,7 +360,7 @@ func (a *GlyphAtlas) Lookup(g render.Glyph, scale float32) (int32, bool) {
 		scale = 1
 	}
 	size := g.Size * scale
-	k := glyphKey{font: g.Font, size: quantize(size), id: g.ID}
+	k := glyphKey{font: g.Font, size: quantize(size), id: g.ID, tone: toneOf(c)}
 	if i, ok := a.index[k]; ok {
 		a.stats.Hits++
 		e := &a.entries[i]
@@ -369,7 +441,7 @@ func (a *GlyphAtlas) insert(k glyphKey, f *text.Font, size float32, id render.Gl
 		return 0, false
 	}
 
-	a.upload(a.pages[p], px, py, w, h)
+	a.upload(a.pages[p], px, py, w, h, k.tone)
 
 	i := a.alloc()
 	a.entries[i] = glyphEntry{
@@ -585,13 +657,15 @@ func (a *GlyphAtlas) alloc() int32 {
 // break under the plain textured pipeline, which is the one this backend uses
 // for glyphs; writing a colour into the atlas is what the brief and the
 // project plan, section 7, rule out and nothing here does it.
-func (a *GlyphAtlas) upload(p *atlasPage, x, y, w, h int32) {
+func (a *GlyphAtlas) upload(p *atlasPage, x, y, w, h int32, tone textTone) {
+	lut := &coverageLUT[tone]
 	n := int(w) * int(h) * 4
 	if cap(a.staging) < n {
 		a.staging = make([]byte, n)
 	}
 	buf := a.staging[:n]
 	for i, c := range a.mask.Pix[:int(w)*int(h)] {
+		c = lut[c]
 		j := i * 4
 		buf[j], buf[j+1], buf[j+2], buf[j+3] = c, c, c, c
 	}

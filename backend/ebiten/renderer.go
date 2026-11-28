@@ -1409,7 +1409,7 @@ func (r *Renderer) appendGlyphs(l *render.List, op render.Op) {
 	drawn := false
 	for i := range gs {
 		g := &gs[i]
-		ei, ok := r.atlas.Lookup(*g, scale)
+		ei, ok := r.atlas.LookupTone(*g, scale, op.Color)
 		if !ok {
 			continue
 		}

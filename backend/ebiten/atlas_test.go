@@ -488,3 +488,62 @@ func TestAtlasUsesTheFirstRow(t *testing.T) {
 		t.Errorf("the first glyph on an empty page sits at y=%d, want row 0", y)
 	}
 }
+
+// TestAtlasSeparatesTones: the coverage of light text is corrected before it
+// is uploaded and that of dark text is not, so the same glyph drawn light and
+// dark needs two entries, while every dark colour, and every light one, shares
+// one. A lookup without a colour is a dark lookup, which keeps [Lookup] what
+// it was.
+func TestAtlasSeparatesTones(t *testing.T) {
+	a := NewGlyphAtlas(AtlasConfig{})
+	g := shapeGlyphs(t, "A", 13)[0]
+
+	plain, _ := a.Lookup(g, 1)
+	black, _ := a.LookupTone(g, 1, render.RGB(0, 0, 0))
+	navy, _ := a.LookupTone(g, 1, render.RGB(20, 30, 90))
+	white, _ := a.LookupTone(g, 1, render.RGB(255, 255, 255))
+	grey, _ := a.LookupTone(g, 1, render.RGB(200, 200, 200))
+	if plain != black || black != navy {
+		t.Errorf("dark lookups produced entries %d, %d and %d, want one", plain, black, navy)
+	}
+	if white != grey {
+		t.Errorf("light lookups produced entries %d and %d, want one", white, grey)
+	}
+	if white == black {
+		t.Fatal("light and dark text share one entry")
+	}
+	// Premultiplied: half transparent white is still light text.
+	if fade, _ := a.LookupTone(g, 1, render.RGBA(255, 255, 255, 128)); fade != white {
+		t.Errorf("half transparent white is entry %d, want the light entry %d", fade, white)
+	}
+	if s := a.Stats(); s.Rasterised != 2 {
+		t.Errorf("rasterised %d masks, want 2", s.Rasterised)
+	}
+}
+
+// TestCoverageLUT pins the shape of the correction: dark text is uploaded as
+// rasterised, light text keeps its empty and full pixels and never lowers a
+// partial one, monotonically, so no edge pixel can come out lighter than its
+// inner neighbour.
+func TestCoverageLUT(t *testing.T) {
+	dark, light := &coverageLUT[toneDark], &coverageLUT[toneLight]
+	for i := range 256 {
+		if dark[i] != byte(i) {
+			t.Fatalf("dark coverage %d uploads as %d", i, dark[i])
+		}
+	}
+	if light[0] != 0 || light[255] != 255 {
+		t.Errorf("light coverage maps 0 to %d and 255 to %d", light[0], light[255])
+	}
+	for i := 1; i < 255; i++ {
+		if light[i] < byte(i) {
+			t.Errorf("light coverage %d uploads as %d, lowered", i, light[i])
+		}
+		if light[i] < light[i-1] {
+			t.Errorf("light coverage is not monotonic at %d", i)
+		}
+	}
+	if light[128] < 170 || light[128] > 190 {
+		t.Errorf("half coverage of light text uploads as %d, want about 174 to 186", light[128])
+	}
+}
