@@ -49,6 +49,21 @@ type PaintContext struct {
 	// pushes its translation here on the way into its children. See
 	// [App.beginSubtree].
 	xform uint32
+	// base is the transform the current painter was called under, before
+	// any it pushed itself: the scale a layer of [PaintContext.PushLayer]
+	// is rasterised at.
+	base uint32
+	// layer is the layer the current painter has open, if any.
+	layer painterLayer
+}
+
+// painterLayer is a layer opened with [PaintContext.PushLayer]: the transform
+// to go back to when it is popped, and how many transforms the painter had
+// pushed when it was opened.
+type painterLayer struct {
+	open  bool
+	xform uint32
+	depth int
 }
 
 // Bounds returns the absolute rectangle of the node being painted, as
@@ -148,8 +163,59 @@ func (p *PaintContext) PopTransform() {
 	if n == 0 {
 		panic("gift: PaintContext.PopTransform without a matching PushTransform")
 	}
+	if p.layer.open && n == p.layer.depth {
+		panic("gift: PaintContext.PopTransform of a transform pushed before the open layer")
+	}
 	p.xform = p.xformStack[n-1]
 	p.xformStack = p.xformStack[:n-1]
+}
+
+// PushLayer draws everything this painter adds from now on, its children
+// included, into a layer over r until the matching [PaintContext.PopLayer],
+// and composites that layer under the transform active here through a
+// rectangle with corners of the given radius. r and radius are in the space
+// of that transform, the space the painter's own operations are in.
+//
+// It is the rounded clip of [Element.ClipRadius] for a painter whose picture
+// moves. A clip of [PaintContext.PushClip] is a device space rectangle and has
+// no corners, and the layer of ClipRadius is rounded in the node's own units,
+// fixed when the view is built. A painter that zooms its children pushes the
+// zoom with [PaintContext.PushTransform] first and the layer second, and the
+// corners keep the radius it asks for in every frame of the zoom.
+//
+// The content is rasterised at the pixel density of the node without the
+// transforms this painter pushed, so that a zoom moves a finished picture
+// instead of drawing the subtree again in every frame; a backend draws it
+// again only when its operations change. Like every layer it cannot see what
+// lies behind it: one with glass in it is drawn straight through and is not
+// rounded, and neither is one larger than [render.MaxLayerSide] texels. A
+// painter that must not overflow then pushes a rectangular clip around the
+// layer as well.
+//
+// A painter has at most one layer open at a time, pops the transforms it
+// pushed inside the layer before the layer, and pops the layer before it
+// returns.
+func (p *PaintContext) PushLayer(r geom.Rect, radius float32) {
+	if p.layer.open {
+		panic("gift: PaintContext.PushLayer while this painter has a layer open")
+	}
+	p.layer = painterLayer{open: true, xform: p.xform, depth: len(p.xformStack)}
+	scale := render.LayerScale(p.list.Xform(p.base))
+	p.xform = p.list.BeginLayer(painterLayerKey(p.cur), r, p.xform, scale)
+	p.list.RoundLayer(radius)
+}
+
+// PopLayer ends the layer of [PaintContext.PushLayer].
+func (p *PaintContext) PopLayer() {
+	if !p.layer.open {
+		panic("gift: PaintContext.PopLayer without a matching PushLayer")
+	}
+	if len(p.xformStack) != p.layer.depth {
+		panic("gift: PaintContext.PopLayer with a transform pushed inside the layer still pushed")
+	}
+	p.list.EndLayer()
+	p.xform = p.layer.xform
+	p.layer = painterLayer{}
 }
 
 // PaintChildren paints all children of the current node, in order.
@@ -495,16 +561,22 @@ func (a *App) paintNode(h scene.Handle) {
 
 	p := &a.pctx
 	prevHandle, prevData, prevDepth := p.cur, p.nd, p.clipDepth
+	prevBase, prevLayer := p.base, p.layer
 	prevStack := len(p.xformStack)
 	p.cur, p.nd, p.clipDepth = h, nd, 0
+	p.base, p.layer = p.xform, painterLayer{}
 	a.paintDepth++
 	defer func() {
 		p.cur, p.nd, p.clipDepth = prevHandle, prevData, prevDepth
+		p.base, p.layer = prevBase, prevLayer
 		a.paintDepth--
 	}()
 
 	nd.painter.Paint(p)
 
+	if p.layer.open {
+		panic("gift: painter returned with a layer still pushed")
+	}
 	if p.clipDepth != 0 {
 		panic("gift: painter returned with an unbalanced clip stack")
 	}
@@ -526,4 +598,11 @@ func layerKey(h scene.Handle) render.ImageID {
 // than eight million nodes uses.
 func clipLayerKey(h scene.Handle) render.ImageID {
 	return render.ImageID(h.Key() ^ 1<<23)
+}
+
+// painterLayerKey is the key of the layer a painter opens with
+// [PaintContext.PushLayer]: the key with the second highest bit of the folded
+// slot index flipped, which no tree of fewer than four million nodes uses.
+func painterLayerKey(h scene.Handle) render.ImageID {
+	return render.ImageID(h.Key() ^ 1<<22)
 }

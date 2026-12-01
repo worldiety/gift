@@ -435,6 +435,11 @@ The rules for containers:
   input together, around the children and not around your own drawing, so a shadow can still extend past the
   bounds. If you push a clip yourself with `PaintContext.PushClip`, pop it before `Paint` returns; an unbalanced
   clip panics.
+- **Round corners that move with a layer.** A clip of `PushClip` is a rectangle in device pixels, and
+  `Element.ClipRadius` is fixed when the view is built. A painter that zooms its children, as the kiosk does
+  with an app growing out of its icon, pushes the zoom with `PushTransform`, then `PaintContext.PushLayer(r, radius)`,
+  and pops both in reverse order. The layer is rasterised without the zoom, so every frame of it moves the same
+  picture.
 
 [Layout](../layout/#writing-your-own-layout) has another layouter example and the full `LayoutContext` API,
 including baselines and overflow reports.

@@ -300,9 +300,11 @@ func TestThePasscodeGuardsTheSwitchesOfControlCenter(t *testing.T) {
 // testDensity is the density of the windows of the tests.
 var testDensity = 1.0
 
-// An app growing out of the dock is drawn whole on a screen of density 2:
-// its clip is in device pixels, as large as the picture of the app.
-func TestAnAppGrowsWholeAtDensityTwo(t *testing.T) {
+// An app growing out of the dock is drawn whole on a screen of density 2,
+// its clip in device pixels as large as its picture, and as a tile with the
+// round corners of its icon: the corners of its square background used to
+// stand out white around the icon.
+func TestAnAppGrowsAsARoundTileAtDensityTwo(t *testing.T) {
 	testDensity = 2
 	defer func() { testDensity = 1 }()
 	f := newKiosk(t, geom.Sz(1280, 800), func(c *kiosk.Config) {
@@ -312,23 +314,32 @@ func TestAnAppGrowsWholeAtDensityTwo(t *testing.T) {
 	})
 	f.settle()
 	f.h.Find(gifttest.ByKey("kiosk.dock.0")).Click()
-	f.h.AdvanceTicks(6, gifttest.FrameInterval)
-	l := f.h.List()
-	found := false
-	for _, op := range f.h.Ops() {
-		// The background of the app: a whole window, moved and scaled.
-		if op.Kind != render.OpFillRect || op.Xform == 0 || op.Bounds.Width() < 1200 {
-			continue
+	frames := 0
+	for ; frames < 60; frames++ {
+		f.h.AdvanceTicks(1, gifttest.FrameInterval)
+		l := f.h.List()
+		var layer render.Op
+		for _, op := range l.Ops() {
+			// The app: a layer as large as the window, moved and scaled.
+			if op.Kind == render.OpLayer && op.Bounds.Size() == geom.Sz(1280, 800) {
+				layer = op
+			}
 		}
-		found = true
-		pic := l.Xform(op.Xform).TransformRect(op.Bounds)
-		clip := l.Clip(op.Clip)
-		if pic.Width() < 400 || clip.Width() < pic.Width()-2 || clip.Height() < pic.Height()-2 {
+		if layer.Kind != render.OpLayer {
+			break // at rest, drawn as it is
+		}
+		pic := l.Xform(layer.Xform).TransformRect(layer.Bounds)
+		if clip := l.Clip(layer.Clip); clip.Width() < pic.Width()-2 || clip.Height() < pic.Height()-2 {
 			t.Fatalf("the picture of the app %v is cut to %v", pic, clip)
 		}
+		// In device pixels, two to a point.
+		radius := layer.CornerRadius * pic.Width() / layer.Bounds.Width()
+		if pic.Width() < 1280 && radius < 2*8 {
+			t.Fatalf("frame %d: the app %v has corners of %v pixels", frames, pic, radius)
+		}
 	}
-	if !found {
-		t.Fatal("no app is growing")
+	if frames == 0 || frames == 60 {
+		t.Fatalf("the app grew in %d frames", frames)
 	}
 }
 

@@ -4493,6 +4493,11 @@
             "synopsis": "PopClip removes the innermost clip pushed by this painter."
           },
           {
+            "name": "PopLayer",
+            "signature": "PopLayer()",
+            "synopsis": "PopLayer ends the layer of PaintContext.PushLayer."
+          },
+          {
             "name": "PopTransform",
             "signature": "PopTransform()",
             "synopsis": "PopTransform ends the innermost PaintContext.PushTransform of this painter."
@@ -4506,6 +4511,11 @@
             "name": "PushClip",
             "signature": "PushClip(r geom.Rect)",
             "synopsis": "PushClip intersects r, which is in device space, with the active clip and makes the result active for all following operations until the matching PaintContext.PopClip."
+          },
+          {
+            "name": "PushLayer",
+            "signature": "PushLayer(r geom.Rect, radius float32)",
+            "synopsis": "PushLayer draws everything this painter adds from now on, its children included, into a layer over r until the matching PaintContext.PopLayer, and composites that layer under the transform active here through a rectangle with corners of the given radius."
           },
           {
             "name": "PushTransform",

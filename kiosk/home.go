@@ -342,13 +342,20 @@ func (n *appNode) Paint(ctx *gift.PaintContext) {
 	iconR := n.a.m.icon * 0.225
 	radius := iconR*(1-f) + 30*min(1, 4*(1-f))*f
 	ctx.Add(render.Op{Kind: render.OpShadow, Bounds: r.Translate(geom.Pt(0, 8)), Color: ui.Fade(ui.RGBA(0, 0, 0, 60), f), CornerRadius: radius, Blur: 30})
-	// A clip is in device pixels, the rectangle in the node's.
+	// The app is a layer with the corners of the tile: without them the
+	// corners of its square background stood out around the icon. The
+	// rectangle clip is for a layer drawn through, which has no corners; a
+	// clip is in device pixels, the rectangle in the node's.
 	db := ctx.DeviceBounds()
 	k := db.Width() / b.Width()
 	ctx.PushClip(geom.Rc(db.Min.X+(r.Min.X-b.Min.X)*k, db.Min.Y+(r.Min.Y-b.Min.Y)*k,
 		db.Min.X+(r.Max.X-b.Min.X)*k, db.Min.Y+(r.Max.Y-b.Min.Y)*k))
 	ctx.PushTransform(geom.Translate(geom.Pt(-b.Min.X, -b.Min.Y)).Mul(geom.Scale(p.s, p.s)).Mul(geom.Translate(r.Min)))
+	// Under the zoom the layer is the whole node, its radius that of the
+	// tile before the zoom.
+	ctx.PushLayer(b, radius/max(p.s, 1e-3))
 	ctx.PaintChildren()
+	ctx.PopLayer()
 	ctx.PopTransform()
 	ctx.PopClip()
 	if tint := 1 - min(f*2.5, 1); tint > 0 {
