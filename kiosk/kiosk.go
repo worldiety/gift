@@ -7,11 +7,13 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/worldiety/i18n"
 	"golang.org/x/text/language"
 
 	"github.com/worldiety/gift"
+	backend "github.com/worldiety/gift/backend/ebiten"
 	"github.com/worldiety/gift/kiosk/system"
 	"github.com/worldiety/gift/ui"
 )
@@ -49,6 +51,23 @@ type Config struct {
 	Controls []Control
 	// Pages are settings of the program, listed after those of the system.
 	Pages []Page
+	// Overlay is the program's own layer over the whole screen: above the
+	// home screen, the apps and the status bar, below Control Center and
+	// the PIN, in guided access too. It is where a program presents its
+	// sheets and its messages, and it must let through what it does not
+	// cover, as a ui.Modal with nothing presented does.
+	Overlay func(ctx *gift.Context, k *Kiosk) gift.View
+	// Root is called at the start of every build of the kiosk's root, with
+	// its context: where a program makes the states that its home screen,
+	// its apps and its overlay share, which then live as long as the kiosk.
+	// It should not read them there, or every change rebuilds the kiosk.
+	Root func(ctx *gift.Context, k *Kiosk)
+	// Theme returns the program's theme for the appearance in force, dark
+	// or not; nil takes the light or the dark theme of gift. The kiosk asks
+	// again whenever the appearance or guided access changes, so a program
+	// can follow [Kiosk.Appearance] and have a theme of its own for guided
+	// access, see [Kiosk.GuidedApp].
+	Theme func(k *Kiosk, dark bool) ui.Theme
 
 	// System is the operating system; nil opens the one the program runs
 	// on.
@@ -77,6 +96,13 @@ type Config struct {
 	// DataDir is where the kiosk keeps its state: /var/lib/<Name> as root,
 	// the user's configuration directory otherwise.
 	DataDir string
+
+	// Start is called by [Run] with the application before the window
+	// opens: where a program connects what needs it, an image pipeline that
+	// delivers into it say. Window adjusts the configuration of the window
+	// before it opens, the program's own handler of every tick among it.
+	Start  func(app *gift.App)
+	Window func(c *backend.Config)
 }
 
 // Page is a page of settings of the program.
@@ -163,10 +189,29 @@ type App struct {
 
 // GuidedAccess is how [Kiosk.StartGuidedAccess] keeps the kiosk on one app,
 // after Guided Access of iOS: for guests, at a party or at a counter.
+//
+// Control Center still comes down from the top edge, but shows only the
+// time, the program's controls marked [Control.Guided], and a button that
+// ends guided access; each asks for the code first.
 type GuidedAccess struct {
-	// StatusBar keeps the status bar in sight, without Control Center;
-	// without it the app has the whole screen.
+	// StatusBar keeps the status bar in sight; without it the app has the
+	// whole screen.
 	StatusBar bool
+	// End names the button that ends guided access, "End Guided Access" in
+	// the language of the kiosk if empty.
+	End string
+	// Digits and Unlock are the code, where the program keeps one itself:
+	// Digits digits, and Unlock returns nil if a code is right, otherwise
+	// the error to show; it may take its time, it does not run on the UI
+	// goroutine. Without Unlock the code is the PIN of the device, and
+	// without either, ending asks only whether to end and the controls run
+	// at once.
+	Digits int
+	Unlock func(code string) error
+	// Ended is called on the UI goroutine when guided access was ended
+	// through Control Center, not when the program ended it with
+	// [Kiosk.EndGuidedAccess].
+	Ended func()
 }
 
 // StatusItem is an item of the status bar: a symbol, a short text, or both.
@@ -191,6 +236,10 @@ type Control struct {
 	Action func(k *Kiosk)
 	// Protected controls ask for the PIN when [AreaApp] is protected.
 	Protected bool
+	// Guided controls are shown in guided access, and only they, behind the
+	// code of [GuidedAccess]; Control Center closes before they run. The
+	// others are shown only outside of it.
+	Guided bool
 }
 
 // Kiosk is a gift program as the operating system of a device, after
@@ -215,6 +264,62 @@ type Kiosk struct {
 	// nav is the navigation of the frame, which the program changes from
 	// event handlers; nil until the first build.
 	nav *frame
+
+	// dark is whether the theme installed last is dark.
+	dark bool
+}
+
+// Appearance is how the kiosk looks, as its settings chose it.
+type Appearance struct {
+	// Dark is whether the dark appearance is in force: chosen, or chosen
+	// to follow the clock and dark from 8 pm to 7 am.
+	Dark bool
+	// Glass is the tint of glass, from 0, clear, to 1, tinted, and
+	// ReduceTransparency makes glass opaque.
+	Glass              float32
+	ReduceTransparency bool
+}
+
+// Appearance returns how the kiosk looks; the view of ctx is built again
+// when the settings change it, and with nil it is only read.
+func (k *Kiosk) Appearance(ctx *gift.Context) Appearance {
+	mode, g := k.store.appearance(), k.store.glass()
+	if f := k.nav; f != nil && f.appearance != nil {
+		if ctx != nil {
+			ctx.Read(f.appearance)
+			ctx.Read(f.glass)
+		}
+		mode, g = f.appearance.Get(), f.glass.Get()
+	}
+	return Appearance{Dark: darkAt(mode, time.Now()), Glass: g.tint, ReduceTransparency: g.solid}
+}
+
+// darkAt reports whether the appearance mode is dark at t.
+func darkAt(mode string, t time.Time) bool {
+	switch mode {
+	case "dark":
+		return true
+	case "auto":
+		h := t.Hour()
+		return h >= 20 || h < 7
+	}
+	return false
+}
+
+// GlassBackground is a surface of glass as the settings want it: tinted
+// after [Appearance.Glass] in the colours of the theme in force, or opaque
+// with reduced transparency. With ctx the view is built again when the
+// settings change.
+func (k *Kiosk) GlassBackground(ctx *gift.Context) ui.Background {
+	a := k.Appearance(ctx)
+	if a.ReduceTransparency {
+		return ui.ColorSurface
+	}
+	tint := ui.RGBA(255, 255, 255, uint8(15+215*a.Glass))
+	if ui.CurrentTheme().IsDark() {
+		tint = ui.RGBA(30, 30, 36, uint8(30+200*a.Glass))
+	}
+	return ui.Glass().Tint(tint)
 }
 
 // frame is the navigation of the kiosk: which app is in front, which are
@@ -238,12 +343,16 @@ type frame struct {
 	asking   *gift.State[string]
 	// then is what runs once the PIN is given, for unlockThen.
 	then func()
-	// appearance is "light" or "dark", as the settings chose it.
+	// appearance is "auto", "light" or "dark", as the settings chose it,
+	// and glass the glass.
 	appearance *gift.State[string]
+	glass      *gift.State[glassPref]
 	// guided is the app of guided access, if any, and ending whether the
-	// question to end it is asked, where there is no PIN to ask for.
-	guided *gift.State[guidedState]
-	ending *gift.State[bool]
+	// question to end it is asked, where there is no PIN to ask for;
+	// guidedCfg is how guided access was started.
+	guided    *gift.State[guidedState]
+	ending    *gift.State[bool]
+	guidedCfg GuidedAccess
 	// tick counts the minutes, for the clock and what the status bar reads
 	// from the system.
 	tick *gift.State[int]
@@ -382,6 +491,15 @@ func (k *Kiosk) Home() {
 // them. It must be called on the UI goroutine, from an event handler.
 func (k *Kiosk) OpenSettings() { k.openSettingsAt("") }
 
+// OpenPage opens the settings at page i of [Config.Pages], asking for the
+// PIN first where it protects them. It must be called on the UI goroutine.
+func (k *Kiosk) OpenPage(i int) {
+	if i < 0 || i >= len(k.cfg.Pages) {
+		return
+	}
+	k.openSettingsAt("app" + string(rune('a'+i)))
+}
+
 // openSettingsAt opens the settings at the page of path.
 func (k *Kiosk) openSettingsAt(path string) {
 	f := k.nav
@@ -418,12 +536,12 @@ func (k *Kiosk) SizeClass(ctx *gift.Context) SizeClass {
 }
 
 // StartGuidedAccess keeps the kiosk on app i of [Config.Apps], which fills
-// the screen: there is no dock, no Control Center and no home bar, and the
-// program's other apps and the settings cannot be reached. Five taps within
-// two seconds in the top left corner end it, after the PIN if the device
-// has one, and the kiosk shows what it showed before. It lasts until it is
-// ended or the program ends, so a program that starts into it after a
-// restart calls this at its start. It must be called on the UI goroutine.
+// the screen: there is no dock and no home bar, Control Center offers only
+// what g allows, and the program's other apps and the settings cannot be
+// reached. The button in Control Center ends it after the code, and the
+// kiosk shows what it showed before. It lasts until it is ended or the
+// program ends, so a program that starts into it after a restart calls
+// this at its start. It must be called on the UI goroutine.
 func (k *Kiosk) StartGuidedAccess(i int, g GuidedAccess) {
 	f := k.nav
 	if f == nil || i < 0 || i >= len(k.cfg.Apps) {
@@ -433,17 +551,24 @@ func (k *Kiosk) StartGuidedAccess(i int, g GuidedAccess) {
 	f.asking.Set("")
 	f.then = nil
 	f.unlocked.Set(false)
+	f.guidedCfg = g
 	f.guided.Set(guidedState{app: i, statusBar: g.StatusBar})
+	k.applyAppearance()
 }
 
 // EndGuidedAccess ends guided access without asking, for a program that
 // ends it itself.
 func (k *Kiosk) EndGuidedAccess() {
-	if f := k.nav; f != nil {
-		f.guided.Set(guidedState{app: -1})
-		f.ending.Set(false)
-		f.unlocked.Set(false)
+	f := k.nav
+	if f == nil || f.guided.Get().app < 0 {
+		return
 	}
+	k.ShowControlCenter(false)
+	f.guided.Set(guidedState{app: -1})
+	f.ending.Set(false)
+	f.unlocked.Set(false)
+	f.guidedCfg = GuidedAccess{}
+	k.applyAppearance()
 }
 
 // GuidedApp is the app guided access keeps the kiosk on, and whether there
@@ -456,16 +581,44 @@ func (k *Kiosk) GuidedApp() (int, bool) {
 	return g.app, g.app >= 0
 }
 
-// askEndGuided ends guided access after the PIN, or where the device has
-// none, after asking.
+// askEndGuided ends guided access after the code, or where there is none,
+// after asking.
 func (k *Kiosk) askEndGuided() {
 	f := k.nav
-	if k.store.digits(k.cfg.PIN) == 0 {
+	k.ShowControlCenter(false)
+	if !k.guidedCode() {
 		f.ending.Set(true)
 		return
 	}
-	f.then = k.EndGuidedAccess
-	f.asking.Set(unlockThen)
+	k.guidedThen(k.endGuided)
+}
+
+// endGuided ends guided access as Control Center does, and tells the
+// program.
+func (k *Kiosk) endGuided() {
+	ended := k.nav.guidedCfg.Ended
+	k.EndGuidedAccess()
+	if ended != nil {
+		ended()
+	}
+}
+
+// guidedCode reports whether guided access has a code: the program's or
+// the PIN of the device.
+func (k *Kiosk) guidedCode() bool {
+	return k.nav.guidedCfg.Unlock != nil || k.store.digits(k.cfg.PIN) > 0
+}
+
+// guidedThen runs fn after the code of guided access, or at once where
+// there is none.
+func (k *Kiosk) guidedThen(fn func()) {
+	f := k.nav
+	if !k.guidedCode() {
+		fn()
+		return
+	}
+	f.then = fn
+	f.asking.Set(guidedUnlock)
 }
 
 // ShowControlCenter opens or closes Control Center.

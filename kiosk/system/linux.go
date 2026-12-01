@@ -28,6 +28,10 @@ type linuxSystem struct {
 
 	mu  sync.Mutex
 	bus *dbus.Conn
+
+	// nmPerms is what NetworkManager allows the program, read once.
+	nmOnce  sync.Once
+	nmPerms map[string]string
 }
 
 func open() System {
@@ -64,6 +68,28 @@ func (s *linuxSystem) conn() (*dbus.Conn, error) {
 	return c, nil
 }
 
+// nmAllows reports whether NetworkManager allows the program the actions,
+// org.freedesktop.NetworkManager.<action> each, without asking: a program
+// that does not run as root, but as a user that polkit lets change the
+// network, a service of a kiosk that its own scripts set up, say.
+func (s *linuxSystem) nmAllows(actions ...string) bool {
+	s.nmOnce.Do(func() {
+		nm, _, err := s.nm()
+		if err != nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		nm.CallWithContext(ctx, nmIface+".GetPermissions", 0).Store(&s.nmPerms)
+	})
+	for _, a := range actions {
+		if s.nmPerms["org.freedesktop.NetworkManager."+a] != "yes" {
+			return false
+		}
+	}
+	return len(actions) > 0
+}
+
 // hasService reports whether a service owns name on the system bus, or can
 // be started by it.
 func (s *linuxSystem) hasService(name string) bool {
@@ -95,9 +121,11 @@ func (s *linuxSystem) Can(c Capability) bool {
 	case CanHostname, CanClock:
 		return root && s.hasService("org.freedesktop.hostname1")
 	case CanNetwork:
-		return root && s.hasService(nmService)
+		// A change of the addresses runs under a checkpoint, which rolls
+		// it back unless it is confirmed.
+		return s.hasService(nmService) && (root || s.nmAllows("network-control", "settings.modify.system", "checkpoint-rollback"))
 	case CanWifi:
-		if !root || !s.hasService(nmService) {
+		if !s.hasService(nmService) || !root && !s.nmAllows("network-control", "settings.modify.system") {
 			return false
 		}
 		ifs, err := s.Interfaces(context.Background())

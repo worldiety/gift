@@ -72,6 +72,12 @@ func Run(cfg Config) error {
 	app := gift.New(gift.Options{Root: k.View})
 	k.Attach(app)
 	k.applyAppearance()
+	if cfg.Start != nil {
+		cfg.Start(app)
+	}
+	if cfg.Window != nil {
+		cfg.Window(&bc)
+	}
 	return backend.Run(app, bc)
 }
 
@@ -182,8 +188,8 @@ func (k *Kiosk) privileged(ctx context.Context, action string) error {
 	return nil
 }
 
-// applyAppearance installs the light or the dark theme as the settings
-// chose it.
+// applyAppearance installs the theme of the appearance in force: the
+// program's, see [Config.Theme], or the light or the dark theme of gift.
 func (k *Kiosk) applyAppearance() {
 	k.mu.Lock()
 	app := k.app
@@ -191,9 +197,22 @@ func (k *Kiosk) applyAppearance() {
 	if app == nil {
 		return
 	}
-	if k.store.appearance() == "dark" {
+	dark := k.Appearance(nil).Dark
+	k.dark = dark
+	switch {
+	case k.cfg.Theme != nil:
+		ui.SetTheme(app, k.cfg.Theme(k, dark))
+	case dark:
 		ui.SetTheme(app, ui.DarkTheme())
-	} else {
+	default:
 		ui.SetTheme(app, ui.LightTheme())
+	}
+}
+
+// followClock installs the other theme when the automatic appearance turns
+// dark or light with the time.
+func (k *Kiosk) followClock() {
+	if k.Appearance(nil).Dark != k.dark {
+		k.applyAppearance()
 	}
 }

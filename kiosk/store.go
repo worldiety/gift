@@ -29,9 +29,23 @@ type storeData struct {
 	Failed   int       `json:"failed,omitempty"`
 	Until    time.Time `json:"until,omitzero"`
 	Protects Area      `json:"protects,omitempty"`
-	// Appearance is "light" or "dark".
+	// Appearance is "auto", "light" or "dark".
 	Appearance string `json:"appearance,omitempty"`
+	// Glass is the tint of glass in percent, 0 for the default, and Solid
+	// whether transparency is reduced.
+	Glass int  `json:"glass,omitempty"`
+	Solid bool `json:"reduceTransparency,omitempty"`
 }
+
+// glassPref is how glass looks: tint from 0, clear, to 1, tinted, and
+// solid if transparency is reduced.
+type glassPref struct {
+	tint  float32
+	solid bool
+}
+
+// defaultGlass is the tint of glass unless the settings chose another.
+const defaultGlass = 0.3
 
 // pinHash is a PIN as PBKDF2 with SHA-256 keeps it.
 type pinHash struct {
@@ -211,14 +225,35 @@ func (s *store) waiting(now time.Time) time.Duration {
 	return 0
 }
 
-// appearance is the appearance the settings chose, "light" unless "dark".
+// appearance is the appearance the settings chose: "auto", "dark", or
+// "light" for anything else.
 func (s *store) appearance() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.data.Appearance == "dark" {
-		return "dark"
+	switch s.data.Appearance {
+	case "auto", "dark":
+		return s.data.Appearance
 	}
 	return "light"
+}
+
+// glass is how glass looks, as the settings chose it.
+func (s *store) glass() glassPref {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	g := glassPref{tint: defaultGlass, solid: s.data.Solid}
+	if s.data.Glass > 0 {
+		g.tint = float32(min(s.data.Glass, 100)) / 100
+	}
+	return g
+}
+
+func (s *store) setGlass(g glassPref) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.data.Glass = max(1, min(int(g.tint*100+0.5), 100))
+	s.data.Solid = g.solid
+	return s.save()
 }
 
 func (s *store) setAppearance(a string) error {

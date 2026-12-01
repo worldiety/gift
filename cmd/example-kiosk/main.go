@@ -68,7 +68,12 @@ func main() {
 				On: func() bool { return w.paused != nil && w.paused.Get() }, Action: w.togglePause},
 			{Title: "New Shift", Icon: outline.Refresh, Protected: true, Action: w.newShift},
 			{Title: "Shop Floor", Icon: outline.Users, Tint: ui.RGB(0x5E, 0x5C, 0xE6), Protected: true,
-				Action: func(k *kiosk.Kiosk) { k.StartGuidedAccess(2, kiosk.GuidedAccess{StatusBar: true}) }},
+				Action: func(k *kiosk.Kiosk) {
+					k.StartGuidedAccess(2, kiosk.GuidedAccess{StatusBar: true, End: "End Shop Floor"})
+				}},
+			// In guided access, behind the passcode: the foreman starts a
+			// new shift without leaving the shop floor.
+			{Title: "New Shift", Icon: outline.Refresh, Guided: true, Action: w.newShift},
 		},
 		Updates: kiosk.Updates{System: true, Release: true},
 		PIN:     *pin,
@@ -137,7 +142,7 @@ func (w *workbench) home(ctx *gift.Context, k *kiosk.Kiosk) gift.View {
 	}
 	glass := func(kids ...gift.View) gift.View {
 		return ui.VStack(kids...).Gap(6).Padding(pad).Align(geom.Alignment{X: 0, Y: 0}).
-			Background(ui.Glass()).Border(ui.Border{Width: 1, Color: ui.RGBA(255, 255, 255, 80)}).CornerRadius(26)
+			Background(k.GlassBackground(ctx)).Border(ui.Border{Width: 1, Color: ui.RGBA(255, 255, 255, 80)}).CornerRadius(26)
 	}
 	caption := func(s string) gift.View {
 		return ui.Text(s).FontSize(13).Font(bold()).Foreground(ui.ColorSecondaryLabel)
@@ -227,7 +232,8 @@ func (w *workbench) status(ctx *gift.Context, k *kiosk.Kiosk) []kiosk.StatusItem
 func (w *workbench) togglePause(k *kiosk.Kiosk) { w.paused.Set(!w.paused.Get()) }
 
 // floor is the count on the display of the shop floor, large and dark, in
-// guided access: five taps in the top left corner and the passcode end it.
+// guided access: Control Center ends it, or starts a new shift, after the
+// passcode.
 func (w *workbench) floor(ctx *gift.Context, k *kiosk.Kiosk) gift.View {
 	count := ctx.Read(w.count)
 	frac := float64(count) / float64(w.goal)

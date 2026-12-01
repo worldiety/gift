@@ -43,6 +43,7 @@ func (k *Kiosk) View(ctx *gift.Context) gift.View {
 	f.unlocked = ctx.State("kiosk.unlocked", false)
 	f.asking = ctx.State("kiosk.asking", "")
 	f.appearance = ctx.State("kiosk.appearance", k.store.appearance())
+	f.glass = ctx.State("kiosk.glass", k.store.glass())
 	f.tick = ctx.State("kiosk.tick", 0)
 	f.guided = ctx.State("kiosk.guided", guidedState{app: -1})
 	f.ending = ctx.State("kiosk.ending", false)
@@ -57,11 +58,15 @@ func (k *Kiosk) View(ctx *gift.Context) gift.View {
 	ctx.Read(f.ccShown)
 	asking := ctx.Read(f.asking)
 	ctx.Read(f.appearance)
+	ctx.Read(f.glass)
 	ctx.Read(class)
 	if f.navi == nil {
 		f.navi = &navigator{k: k}
 	}
 	f.navi.path, f.navi.unlocked, f.navi.asking = f.path, f.unlocked, f.asking
+	if k.cfg.Root != nil {
+		k.cfg.Root(ctx, k)
+	}
 
 	sc := k.cfg.SizeClass
 	if sc == Automatic {
@@ -70,7 +75,7 @@ func (k *Kiosk) View(ctx *gift.Context) gift.View {
 	m := metricsOf(sc)
 
 	if guided.app >= 0 {
-		return k.guidedView(guided, ending, asking, class, m)
+		return k.guidedView(guided, ending, asking, center, class, m)
 	}
 	kids := []gift.View{
 		fill{gift.Component("kiosk.wallpaper", k.wallpaper)},
@@ -93,6 +98,7 @@ func (k *Kiosk) View(ctx *gift.Context) gift.View {
 			return k.statusBar(ctx, m, front >= 0 && front < len(k.cfg.Apps) && k.cfg.Apps[front].Dark)
 		}), ui.Spacer()).Gap(0)},
 	)
+	kids = append(kids, k.overlay()...)
 	// Control Center is laid over all but the PIN; closed, it is the strip of
 	// the status bar that pulls it down.
 	kids = append(kids, pull{k: k, req: center, strip: m.status, m: m})
@@ -101,9 +107,18 @@ func (k *Kiosk) View(ctx *gift.Context) gift.View {
 	return ui.Window(body, ui.OnScreenKeyboard()).Align(geom.Bottom)
 }
 
+// overlay is the program's layer over the whole screen, if it has one.
+func (k *Kiosk) overlay() []gift.View {
+	if k.cfg.Overlay == nil {
+		return nil
+	}
+	return []gift.View{fill{gift.Component("kiosk.overlay", func(ctx *gift.Context) gift.View { return k.cfg.Overlay(ctx, k) })}}
+}
+
 // guidedView is the kiosk in guided access: the app alone, the status bar
-// if it is kept, the corner that ends it, and the PIN or the question.
-func (k *Kiosk) guidedView(g guidedState, ending bool, asking string, class *gift.State[SizeClass], m metrics) gift.View {
+// if it is kept, the program's overlay, Control Center with what guided
+// access allows, and the code or the question.
+func (k *Kiosk) guidedView(g guidedState, ending bool, asking string, center ccRequest, class *gift.State[SizeClass], m metrics) gift.View {
 	top := float32(0)
 	if g.statusBar {
 		top = m.status
@@ -119,14 +134,15 @@ func (k *Kiosk) guidedView(g guidedState, ending bool, asking string, class *gif
 			return k.statusBar(ctx, m, k.cfg.Apps[g.app].Dark)
 		}), ui.Spacer()).Gap(0)})
 	}
-	kids = append(kids, tapGate{taps: 5, within: 2 * time.Second, onOpen: k.askEndGuided})
+	kids = append(kids, k.overlay()...)
+	kids = append(kids, pull{k: k, req: center, strip: m.status, m: m})
 	kids = append(kids, k.pinLayer(asking)...)
 	body := ui.ZStack(kids...).Align(geom.TopLeading)
 	if ending {
 		f := k.nav
 		alert := ui.Alert(k.tr(txtEndGuided), k.tr(txtEndGuidedDetail),
 			ui.AlertCancel(k.tr(txtCancel), func() { f.ending.Set(false) }),
-			ui.AlertAction(k.tr(txtEnd), k.EndGuidedAccess))
+			ui.AlertAction(k.tr(txtEnd), k.endGuided))
 		body = ui.ZStack(fill{ui.Modal(body, alert).Presented(true).OnDismiss(func() { f.ending.Set(false) })})
 	}
 	return ui.Window(sizer{class: class.Get(), set: class.Set, child: body}, ui.OnScreenKeyboard()).Align(geom.Bottom)
@@ -139,7 +155,11 @@ func (k *Kiosk) pinLayer(asking string) []gift.View {
 		return nil
 	}
 	return []gift.View{fill{gift.Component("kiosk.pin", func(ctx *gift.Context) gift.View {
-		return k.pinPrompt(ctx, func(ok bool) {
+		prompt := k.pinPrompt
+		if g := f.guidedCfg; asking == guidedUnlock && g.Unlock != nil {
+			prompt = func(ctx *gift.Context, done func(bool)) gift.View { return k.codePrompt(ctx, g.Digits, g.Unlock, done) }
+		}
+		return prompt(ctx, func(ok bool) {
 			f.asking.Set("")
 			if !ok {
 				f.then = nil
@@ -149,7 +169,7 @@ func (k *Kiosk) pinLayer(asking string) []gift.View {
 			switch asking {
 			case openSettings:
 				k.front(k.settingsApp())
-			case unlockThen:
+			case unlockThen, guidedUnlock:
 				if fn := f.then; fn != nil {
 					f.then = nil
 					fn()
@@ -161,49 +181,12 @@ func (k *Kiosk) pinLayer(asking string) []gift.View {
 	})}}
 }
 
-// tapGate is the corner that ends guided access: taps times within a
-// moment in the top left corner, which a guest does not find.
-type tapGate struct {
-	taps   int
-	within time.Duration
-	onOpen func()
-}
-
-var tapGateType = gift.RegisterType("kiosk.tapGate")
-
-func (tapGate) ViewType() gift.TypeID { return tapGateType }
-
-func (t tapGate) Build(*gift.BuildContext) gift.Element {
-	n := &tapGateNode{t: t}
-	return gift.Element{Layouter: n, Interactor: n, Key: "kiosk.corner"}
-}
-
-type tapGateNode struct{ t tapGate }
-
-type tapGateState struct{ taps []time.Duration }
-
-func (n *tapGateNode) Layout(_ *gift.LayoutContext, c geom.Constraints) geom.Size {
-	return c.Constrain(geom.Sz(64, 64))
-}
-
-func (n *tapGateNode) HandleEvent(ctx *gift.EventContext, e gift.Event) bool {
-	if e.Kind != gift.EventPointerDown {
-		return e.Kind == gift.EventPointerUp
-	}
-	st := ctx.Retained[tapGateState]()
-	st.taps = append(st.taps, e.Time)
-	for len(st.taps) > 0 && e.Time-st.taps[0] > n.t.within {
-		st.taps = st.taps[1:]
-	}
-	if len(st.taps) >= n.t.taps {
-		st.taps = nil
-		n.t.onOpen()
-	}
-	return true
-}
-
-// unlockThen is what the PIN prompt asks for when it guards [frame.then].
-const unlockThen = "\x00then"
+// unlockThen is what the PIN prompt asks for when it guards [frame.then],
+// and guidedUnlock when the code of guided access guards it.
+const (
+	unlockThen   = "\x00then"
+	guidedUnlock = "\x00guided"
+)
 
 // openSettings is what the PIN prompt asks for when it guards the settings
 // as a whole rather than a page.
@@ -386,11 +369,9 @@ func (k *Kiosk) list(ctx *gift.Context, n *navigator, selected string) gift.View
 	if len(netRows) > 0 {
 		groups = append(groups, card(netRows...))
 	}
-	sys := []gift.View{row("general", "")}
-	if k.sys.Can(system.CanBrightness) || k.sys.Can(system.CanRotation) || k.sys.Platform().Kind == system.SimulatedKind {
-		sys = append(sys, row("display", ""))
-	}
-	sys = append(sys, row("passcode", ""))
+	// Display is always there: the appearance and the glass are the
+	// kiosk's own, brightness and rotation only where the system has them.
+	sys := []gift.View{row("general", ""), row("display", ""), row("passcode", "")}
 	groups = append(groups, card(sys...))
 	if len(k.cfg.Pages) > 0 {
 		var app []gift.View

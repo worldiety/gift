@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"math"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -380,17 +381,24 @@ func (k *Kiosk) displayPage(ctx *gift.Context, n *navigator, _ string) gift.View
 	appearance := k.nav.appearance
 	ctx.Read(msg)
 	ctx.Read(appearance)
+	glass := ctx.Read(k.nav.glass)
 	d := disp.val
 	var kids []gift.View
-	modes := []string{k.tr(txtLight), k.tr(txtDark)}
-	sel := 0
-	if appearance.Get() == "dark" {
-		sel = 1
-	}
-	kids = append(kids, section(k.tr(txtAppearance), "", ui.Row("").Accessory(
-		ui.SegmentedControl(sel, modes, func(i int) {
-			k.setAppearance([]string{"light", "dark"}[i])
-		}).Flex(1).Key("kiosk.appearance"))))
+	modes := []string{"auto", "light", "dark"}
+	kids = append(kids, section(k.tr(txtAppearance), k.tr(txtAutomaticDetail), ui.Row("").Accessory(
+		ui.SegmentedControl(max(slices.Index(modes, appearance.Get()), 0), []string{k.tr(txtAutomatic), k.tr(txtLight), k.tr(txtDark)},
+			func(i int) { k.setAppearance(modes[i]) }).Flex(1).Key("kiosk.appearance"))))
+	kids = append(kids, section(k.tr(txtGlass), "",
+		ui.Row("").Accessory(ui.HStack(
+			ui.Text(k.tr(txtClear)).FontSize(13).Foreground(ui.ColorSecondaryLabel),
+			ui.Slider(float64(glass.tint), func(v float64) {
+				k.setGlass(glassPref{tint: float32(v), solid: glass.solid})
+			}).Range(0.01, 1).Step(0.05).Label(k.tr(txtGlassTint)).Disabled(glass.solid).Flex(1).Key("kiosk.glass"),
+			ui.Text(k.tr(txtTinted)).FontSize(13).Foreground(ui.ColorSecondaryLabel),
+		).Gap(12).Align(geom.Center).Flex(1)),
+		ui.Row(k.tr(txtReduceTransparency)).Subtitle(k.tr(txtReduceTransparencyDetail)).Accessory(
+			ui.Toggle(glass.solid, func(v bool) { k.setGlass(glassPref{tint: glass.tint, solid: v}) }).Key("kiosk.solid")),
+	))
 	if d.HasBrightness {
 		kids = append(kids, section(k.tr(txtBrightness), "", ui.Row("").Accessory(
 			ui.HStack(ui.Icon(outline.Sun).Size(16).Foreground(ui.ColorSecondaryLabel),

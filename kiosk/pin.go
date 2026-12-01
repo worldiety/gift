@@ -13,16 +13,49 @@ import (
 // pinPrompt asks for the PIN over everything, as iOS asks for the passcode
 // of Screen Time, and calls done with whether it was right.
 func (k *Kiosk) pinPrompt(ctx *gift.Context, done func(ok bool)) gift.View {
+	return k.prompt(ctx, k.store.digits(k.cfg.PIN), func() time.Duration { return k.store.waiting(time.Now()) },
+		func(s string) (bool, string) {
+			switch v := k.store.tryPIN(s, k.cfg.PIN, time.Now()); {
+			case v.ok:
+				return true, ""
+			case v.wait > 0:
+				return false, k.lockedFor(v.wait)
+			default:
+				return false, k.trn(txtWrongPIN, v.failed)
+			}
+		}, done)
+}
+
+// codePrompt asks for a code of the program, of digits digits, which unlock
+// checks; see [GuidedAccess.Unlock].
+func (k *Kiosk) codePrompt(ctx *gift.Context, digits int, unlock func(string) error, done func(ok bool)) gift.View {
+	return k.prompt(ctx, max(digits, 1), nil, func(s string) (bool, string) {
+		if err := unlock(s); err != nil {
+			return false, err.Error()
+		}
+		return true, ""
+	}, done)
+}
+
+// prompt asks for a code of digits digits and calls done with whether check
+// found it right; check says what to show if not. waiting, if not nil, says
+// how long no code is taken after too many wrong ones.
+func (k *Kiosk) prompt(ctx *gift.Context, digits int, waiting func() time.Duration, check func(string) (bool, string), done func(ok bool)) gift.View {
 	entered := ctx.State("entered", "")
 	message := ctx.State("message", "")
 	ctx.Read(entered)
 	ctx.Read(message)
-	digits := k.store.digits(k.cfg.PIN)
-	if wait := k.store.waiting(time.Now()); wait > 0 && message.Get() == "" {
-		message.Set(k.lockedFor(wait))
+	wait := func() time.Duration {
+		if waiting == nil {
+			return 0
+		}
+		return waiting()
+	}
+	if w := wait(); w > 0 && message.Get() == "" {
+		message.Set(k.lockedFor(w))
 	}
 	type_ := func(r rune) {
-		if k.store.waiting(time.Now()) > 0 || len(entered.Get()) >= digits {
+		if wait() > 0 || len(entered.Get()) >= digits {
 			return
 		}
 		s := entered.Get() + string(r)
@@ -30,20 +63,16 @@ func (k *Kiosk) pinPrompt(ctx *gift.Context, done func(ok bool)) gift.View {
 		if len(s) < digits {
 			return
 		}
-		// The hash takes some milliseconds; it runs beside the user
-		// interface, which shows the last dot filled meanwhile.
+		// The check takes some milliseconds, a hash, or longer; it runs
+		// beside the user interface, which shows the last dot filled
+		// meanwhile.
 		go func() {
-			v := k.store.tryPIN(s, k.cfg.PIN, time.Now())
+			ok, msg := check(s)
 			k.post(func() {
 				entered.Set("")
-				switch {
-				case v.ok:
-					message.Set("")
+				message.Set(msg)
+				if ok {
 					done(true)
-				case v.wait > 0:
-					message.Set(k.lockedFor(v.wait))
-				default:
-					message.Set(k.trn(txtWrongPIN, v.failed))
 				}
 			})
 		}()

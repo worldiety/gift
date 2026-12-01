@@ -2,6 +2,7 @@ package kiosk_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/netip"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/worldiety/gift/font/inter"
 	"github.com/worldiety/gift/geom"
 	"github.com/worldiety/gift/gifttest"
+	"github.com/worldiety/gift/icon/outline"
 	"github.com/worldiety/gift/kiosk"
 	"github.com/worldiety/gift/kiosk/system"
 	"github.com/worldiety/gift/render"
@@ -367,26 +369,33 @@ func TestAnAppFollowsTheHomeBarUpAndGoesBackShortOfIt(t *testing.T) {
 	f.h.AssertExists(gifttest.ByKey("program"))
 }
 
-func TestGuidedAccessKeepsTheKioskOnAnAppUntilThePasscode(t *testing.T) {
+// Guided access keeps the kiosk on one app: Control Center comes down with
+// nothing but the time, the program's controls for it and the button that
+// ends it, and the button asks for the passcode.
+func TestGuidedAccessEndsThroughControlCenterAfterThePasscode(t *testing.T) {
+	ended := 0
 	f := newKiosk(t, geom.Sz(1100, 720), func(c *kiosk.Config) {
 		c.PIN = "1357"
 		c.Apps = []kiosk.App{counterApp(true)}
+		c.Controls = []kiosk.Control{{Title: "Machine", Icon: outline.Cog}}
 	})
 	// A hidden app is not in the dock.
 	f.h.AssertNone(gifttest.ByKey("kiosk.dock.0"))
-	f.h.App().Post(func() { f.k.StartGuidedAccess(0, kiosk.GuidedAccess{}) })
+	f.h.App().Post(func() {
+		f.k.StartGuidedAccess(0, kiosk.GuidedAccess{End: "End the Party", Ended: func() { ended++ }})
+	})
 	f.settle()
 	f.until(t, "the app", f.shows("app.button"))
-	for _, key := range []string{"kiosk.dock", "program", "kiosk.pull"} {
+	for _, key := range []string{"kiosk.dock", "program"} {
 		f.h.AssertNone(gifttest.ByKey(key))
 	}
-	// Four taps in the corner are not enough, five ask for the passcode.
-	for range 4 {
-		f.h.TapAt(geom.Pt(20, 20))
-		f.h.AdvanceTicks(2, gifttest.FrameInterval)
+	f.pullDown(420)
+	f.until(t, "Control Center", f.shows("kiosk.cc.guided.end"))
+	for _, key := range []string{"kiosk.cc.wifi", "kiosk.cc.settings", "kiosk.cc.appearance", "kiosk.cc.control.0"} {
+		f.h.AssertNone(gifttest.ByKey(key))
 	}
-	f.h.AssertNone(gifttest.ByKey("kiosk.pin"))
-	f.h.TapAt(geom.Pt(20, 20))
+	f.h.AssertExists(gifttest.ByText("End the Party"))
+	f.tap(t, "kiosk.cc.guided.end")
 	f.until(t, "the passcode", f.shows("kiosk.pin"))
 	for _, d := range "1357" {
 		f.tap(t, "kiosk.pin."+string(d))
@@ -395,6 +404,9 @@ func TestGuidedAccessKeepsTheKioskOnAnAppUntilThePasscode(t *testing.T) {
 	if _, ok := f.k.GuidedApp(); ok {
 		t.Fatal("guided access did not end")
 	}
+	if ended != 1 {
+		t.Fatalf("the program was told %d times that guided access ended", ended)
+	}
 }
 
 func TestGuidedAccessWithoutAPasscodeAsks(t *testing.T) {
@@ -402,13 +414,83 @@ func TestGuidedAccessWithoutAPasscodeAsks(t *testing.T) {
 	f.h.App().Post(func() { f.k.StartGuidedAccess(0, kiosk.GuidedAccess{StatusBar: true}) })
 	f.settle()
 	f.until(t, "the status bar", f.shows("kiosk.clock"))
-	for range 5 {
-		f.h.TapAt(geom.Pt(20, 20))
-		f.h.AdvanceTicks(2, gifttest.FrameInterval)
-	}
+	f.pullDown(420)
+	f.tap(t, "kiosk.cc.guided.end")
 	f.until(t, "the question", func() bool { return f.h.Exists(gifttest.ByText("End")) })
 	f.h.First(gifttest.ByText("End")).Click()
 	f.until(t, "the home screen", f.shows("program"))
+}
+
+// A program that keeps the code itself checks it, and its controls for
+// guided access run behind it; the code is asked for every time.
+func TestGuidedAccessTakesTheCodeOfTheProgram(t *testing.T) {
+	var tried []string
+	cared := 0
+	f := newKiosk(t, geom.Sz(1100, 720), func(c *kiosk.Config) {
+		c.PIN = "1357" // not the code of guided access
+		c.Apps = []kiosk.App{counterApp(true)}
+		c.Controls = []kiosk.Control{{Title: "Care", Icon: outline.Cog, Guided: true, Action: func(*kiosk.Kiosk) { cared++ }}}
+	})
+	g := kiosk.GuidedAccess{Digits: 6, Unlock: func(code string) error {
+		tried = append(tried, code)
+		if code != "246802" {
+			return errors.New("wrong code")
+		}
+		return nil
+	}}
+	f.h.App().Post(func() { f.k.StartGuidedAccess(0, g) })
+	f.settle()
+	f.pullDown(420)
+	f.tap(t, "kiosk.cc.control.0")
+	f.until(t, "the code", f.shows("kiosk.pin"))
+	for _, d := range "111111" {
+		f.tap(t, "kiosk.pin."+string(d))
+	}
+	f.until(t, "the error", func() bool { return f.h.Exists(gifttest.ByText("wrong code")) })
+	for _, d := range "246802" {
+		f.tap(t, "kiosk.pin."+string(d))
+	}
+	f.until(t, "the control", func() bool { return cared == 1 })
+	f.until(t, "the app again", func() bool { return !f.h.Exists(gifttest.ByKey("kiosk.pin")) })
+	if _, ok := f.k.GuidedApp(); !ok {
+		t.Fatal("a control of guided access ended it")
+	}
+	if len(tried) != 2 {
+		t.Fatalf("the program checked %v", tried)
+	}
+	f.h.AssertNone(gifttest.ByKey("kiosk.cc"))
+}
+
+// The overlay of the program lies over the apps and in guided access too,
+// and lets through what it does not cover.
+func TestTheOverlayOfTheProgramLiesOverEverything(t *testing.T) {
+	var shown *gift.State[bool]
+	f := newKiosk(t, geom.Sz(1100, 720), func(c *kiosk.Config) {
+		c.Apps = []kiosk.App{counterApp(false)}
+		c.Root = func(ctx *gift.Context, k *kiosk.Kiosk) { shown = ctx.State("shown", false) }
+		c.Overlay = func(ctx *gift.Context, k *kiosk.Kiosk) gift.View {
+			var sheet gift.View
+			if ctx.Read(shown) {
+				sheet = ui.Text("the sheet").Key("sheet")
+			}
+			return ui.Modal(ui.Spacer(), sheet).Presented(sheet != nil)
+		}
+	})
+	f.tap(t, "kiosk.dock.0")
+	f.settle()
+	// Nothing presented, a tap reaches the app.
+	f.tap(t, "app.button")
+	f.until(t, "a count", func() bool { return f.h.Exists(gifttest.ByText("1")) })
+	f.h.App().Post(func() { shown.Set(true) })
+	f.until(t, "the sheet", f.shows("sheet"))
+	// The scrim of the sheet takes a tap on the app.
+	f.h.TapAt(geom.Pt(550, 360))
+	f.h.AdvanceTicks(2, gifttest.FrameInterval)
+	f.h.AssertNone(gifttest.ByText("2"))
+	// In guided access the overlay is still there, with its state.
+	f.h.App().Post(func() { f.k.StartGuidedAccess(0, kiosk.GuidedAccess{}) })
+	f.settle()
+	f.until(t, "the sheet in guided access", f.shows("sheet"))
 }
 
 func TestTheKioskSpeaksGerman(t *testing.T) {
@@ -420,4 +502,46 @@ func TestTheKioskSpeaksGerman(t *testing.T) {
 	f.tap(t, "kiosk.dock.settings")
 	f.until(t, "the settings in German", func() bool { return f.h.Exists(gifttest.ByText("WLAN")) })
 	f.h.AssertExists(gifttest.ByText("Allgemein"))
+}
+
+// The appearance the settings choose installs the program's theme, and the
+// glass the settings choose reaches the program and the dock.
+func TestTheSettingsChooseTheAppearanceAndTheGlass(t *testing.T) {
+	var themes []bool
+	f := newKiosk(t, geom.Sz(1100, 720), func(c *kiosk.Config) {
+		c.Theme = func(k *kiosk.Kiosk, dark bool) ui.Theme {
+			themes = append(themes, dark)
+			if dark {
+				return ui.DarkTheme()
+			}
+			return ui.LightTheme()
+		}
+	})
+	f.pullDown(420)
+	f.tap(t, "kiosk.cc.appearance")
+	if len(themes) == 0 || !themes[len(themes)-1] || !f.k.Appearance(nil).Dark {
+		t.Fatalf("Dark Mode installed %v", themes)
+	}
+	f.h.TapAt(geom.Pt(550, 700))
+	f.settle()
+	f.tap(t, "kiosk.dock.settings")
+	f.settle()
+	f.tap(t, "kiosk.row.display")
+	f.tap(t, "kiosk.solid")
+	f.until(t, "reduced transparency", func() bool { return f.k.Appearance(nil).ReduceTransparency })
+	if bg := f.k.GlassBackground(nil); bg != ui.Background(ui.ColorSurface) {
+		t.Fatalf("glass with reduced transparency is %v", bg)
+	}
+}
+
+func TestOpenPageOpensAPageOfTheProgram(t *testing.T) {
+	f := newKiosk(t, geom.Sz(1100, 720), func(c *kiosk.Config) {
+		c.Pages = []kiosk.Page{
+			{Title: "First", View: func(*gift.Context, *kiosk.Kiosk) gift.View { return ui.Text("first").Key("first") }},
+			{Title: "Second", View: func(*gift.Context, *kiosk.Kiosk) gift.View { return ui.Text("second").Key("second") }},
+		}
+	})
+	f.h.App().Post(func() { f.k.OpenPage(1) })
+	f.settle()
+	f.until(t, "the second page", f.shows("second"))
 }

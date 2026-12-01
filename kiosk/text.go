@@ -50,7 +50,17 @@ var (
 	txtEndGuided       = str("guided.end", "End Guided Access?", "Geführten Zugriff beenden?")
 	txtEndGuidedDetail = str("guided.end.detail", "The device shows its home screen and its apps again.",
 		"Das Gerät zeigt wieder seinen Home-Bildschirm und seine Apps.")
-	txtEnd = str("end", "End", "Beenden")
+	txtEnd             = str("end", "End", "Beenden")
+	txtEndGuidedAccess = str("guided.end.button", "End Guided Access", "Geführten Zugriff beenden")
+
+	txtAutomaticDetail = str("appearance.auto.detail", "Automatic is dark from 8 pm to 7 am.",
+		"Automatisch ist die Anzeige von 20 bis 7 Uhr dunkel.")
+	txtGlass                    = str("glass", "Glass", "Glas")
+	txtGlassTint                = str("glass.tint", "Tint of the glass", "Tönung des Glases")
+	txtClear                    = str("glass.clear", "Clear", "Klar")
+	txtTinted                   = str("glass.tinted", "Tinted", "Getönt")
+	txtReduceTransparency       = str("glass.solid", "Reduce Transparency", "Transparenz reduzieren")
+	txtReduceTransparencyDetail = str("glass.solid.detail", "Opaque surfaces instead of glass", "Deckende Flächen statt Glas")
 )
 
 // The names of the days and the months, short and long, by

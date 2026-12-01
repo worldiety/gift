@@ -115,9 +115,13 @@ func (k *Kiosk) dock(ctx *gift.Context, m metrics) gift.View {
 			Background(ui.ColorClear).Border(ui.Border{}).Padding(0).Frame(m.cell, m.dockSize(n).H-2*m.pad).
 			Label(a.Title).Key(k.dockKey(i)))
 	}
+	border := ui.RGBA(255, 255, 255, 90)
+	if k.Appearance(ctx).ReduceTransparency {
+		border = ui.ColorSeparator
+	}
 	return ui.HStack(items...).Gap(m.gap).Padding(m.pad).
-		Background(ui.Glass()).
-		Border(ui.Border{Width: 1, Color: ui.RGBA(255, 255, 255, 90)}).
+		Background(k.GlassBackground(ctx)).
+		Border(ui.Border{Width: 1, Color: border}).
 		CornerRadius(m.icon*0.45 + m.pad).
 		Shadow(ui.Shadow{Blur: 24, OffsetY: 6, Color: ui.RGBA(0, 0, 0, 40)}).
 		Key("kiosk.dock")
@@ -508,7 +512,10 @@ func (k *Kiosk) statusBar(ctx *gift.Context, m metrics, light bool) gift.View {
 	return ui.HStack(
 		left, ui.Spacer(),
 		ui.HStack(right...).Gap(14).Align(geom.Center),
-		ticker{minute: now.Unix() / 60, fire: func() { k.nav.tick.Set(k.nav.tick.Get() + 1) }},
+		ticker{minute: now.Unix() / 60, fire: func() {
+			k.nav.tick.Set(k.nav.tick.Get() + 1)
+			k.followClock()
+		}},
 	).Align(geom.Center).PaddingInsets(geom.Insets{Left: 22, Right: 22}).Frame(geom.Unbounded(), m.status)
 }
 

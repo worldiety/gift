@@ -262,19 +262,17 @@ var (
 // controlCenter is the panel: the time and the date, the network, the
 // appearance, Settings, the brightness, and the program's controls.
 func (k *Kiosk) controlCenter(ctx *gift.Context, m metrics) gift.View {
+	if k.nav.guided.Get().app >= 0 {
+		return k.guidedCenter(ctx, m)
+	}
 	ifs := use(ctx, k, "ifaces", k.sys.Interfaces)
 	disp := use(ctx, k, "display", k.sys.Display)
 	// Read so that a change of the appearance builds the panel again.
 	ctx.Read(k.nav.appearance)
 	msg := ctx.State("msg", "")
 	ctx.Read(msg)
-	now := time.Now()
 	compact := m.panel == 0
-
-	clock := ui.VStack(
-		ui.Text(now.Format("15:04")).FontSize(map[bool]float32{true: 40, false: 56}[compact]).Font(bold()).Foreground(ccText),
-		ui.Text(k.dateLong(now)).FontSize(15).Foreground(ccSubtext),
-	).Gap(0).Align(geom.Alignment{X: 0, Y: 0.5})
+	clock := k.ccClock(compact)
 
 	// The network: Wi-Fi switches on and off, Ethernet only tells; the
 	// names open their pages of the settings.
@@ -317,8 +315,8 @@ func (k *Kiosk) controlCenter(ctx *gift.Context, m metrics) gift.View {
 			func() { k.openSettingsAt("ethernet") }, func() { k.openSettingsAt("ethernet") }))
 	}
 
-	// The switch shows the theme in force, which the program may also set.
-	dark := ui.CurrentTheme().IsDark()
+	// The switch shows the appearance in force; a tap fixes the other.
+	dark := k.Appearance(nil).Dark
 	mode := k.tr(txtOff)
 	if dark {
 		mode = k.tr(txtOn)
@@ -360,10 +358,56 @@ func (k *Kiosk) controlCenter(ctx *gift.Context, m metrics) gift.View {
 			ui.Icon(outline.Sun).Size(24).Foreground(ccText),
 		).Gap(12).Align(geom.Center)))
 	}
-	// The program's controls, two to a row.
-	var pair []gift.View
+	rows = append(rows, k.controlRows(compact, false)...)
+	if s := msg.Get(); s != "" {
+		rows = append(rows, ui.Text(s).FontSize(13).Foreground(ccSubtext))
+	}
+	return k.ccPanel(m, clock, rows)
+}
+
+// ccPanel lays out the panel: the time below the status bar, which stays
+// in sight, and the rows below it.
+func (k *Kiosk) ccPanel(m metrics, clock gift.View, rows []gift.View) gift.View {
+	return ui.VStack(append([]gift.View{clock}, rows...)...).Gap(12).
+		PaddingInsets(geom.Insets{Top: m.status + 8, Bottom: 24}).Align(geom.Alignment{X: 0, Y: 0}).Key("kiosk.cc")
+}
+
+// ccClock is the time and the date at the top of Control Center.
+func (k *Kiosk) ccClock(compact bool) gift.View {
+	now := time.Now()
+	return ui.VStack(
+		ui.Text(now.Format("15:04")).FontSize(map[bool]float32{true: 40, false: 56}[compact]).Font(bold()).Foreground(ccText),
+		ui.Text(k.dateLong(now)).FontSize(15).Foreground(ccSubtext),
+	).Gap(0).Align(geom.Alignment{X: 0, Y: 0.5})
+}
+
+// guidedCenter is Control Center in guided access: the time, the
+// program's controls for it, and the button that ends it, each behind the
+// code.
+func (k *Kiosk) guidedCenter(ctx *gift.Context, m metrics) gift.View {
+	compact := m.panel == 0
+	rows := k.controlRows(compact, true)
+	end := k.nav.guidedCfg.End
+	if end == "" {
+		end = k.tr(txtEndGuidedAccess)
+	}
+	rows = append(rows, ui.HStack(fill{module(ccRow(compact, outline.Lock, false, tintRed, end, "", "guided.end", k.askEndGuided, nil))},
+		fill{ui.Spacer()}).Gap(12))
+	return k.ccPanel(m, k.ccClock(compact), rows)
+}
+
+// controlRows are the program's controls, two to a row: those for guided
+// access or the others.
+func (k *Kiosk) controlRows(compact, guided bool) []gift.View {
+	var rows, pair []gift.View
+	var cs []int
 	for i, c := range k.cfg.Controls {
-		c := c
+		if c.Guided == guided {
+			cs = append(cs, i)
+		}
+	}
+	for j, i := range cs {
+		c := k.cfg.Controls[i]
 		on := c.On != nil && c.On()
 		value := ""
 		if c.On != nil {
@@ -374,17 +418,20 @@ func (k *Kiosk) controlCenter(ctx *gift.Context, m metrics) gift.View {
 			tint = tintBlue
 		}
 		act := func() {
-			if c.Action == nil {
-				return
-			}
-			if c.Protected {
+			switch {
+			case c.Action == nil:
+			case guided:
+				// What the control opens comes up below Control Center.
+				k.ShowControlCenter(false)
+				k.guidedThen(func() { c.Action(k) })
+			case c.Protected:
 				k.unlockThen(AreaApp, func() { c.Action(k) })
-				return
+			default:
+				c.Action(k)
 			}
-			c.Action(k)
 		}
 		pair = append(pair, fill{module(ccRow(compact, c.Icon, on, tint, c.Title, value, fmt.Sprintf("control.%d", i), act, nil))})
-		if len(pair) == 2 || i == len(k.cfg.Controls)-1 {
+		if len(pair) == 2 || j == len(cs)-1 {
 			if len(pair) == 1 {
 				pair = append(pair, fill{ui.Spacer()})
 			}
@@ -392,13 +439,7 @@ func (k *Kiosk) controlCenter(ctx *gift.Context, m metrics) gift.View {
 			pair = nil
 		}
 	}
-	if s := msg.Get(); s != "" {
-		rows = append(rows, ui.Text(s).FontSize(13).Foreground(ccSubtext))
-	}
-	// The time stands below the status bar, which stays in sight.
-	top := m.status + 8
-	return ui.VStack(append([]gift.View{clock}, rows...)...).Gap(12).
-		PaddingInsets(geom.Insets{Top: top, Bottom: 24}).Align(geom.Alignment{X: 0, Y: 0}).Key("kiosk.cc")
+	return rows
 }
 
 // module is a group of Control Center on its rounded, translucent plate.
@@ -433,11 +474,21 @@ func ccRow(compact bool, sym ui.Symbol, on bool, tint ui.Color, title, value, ke
 	return ui.HStack(button, name).Gap(gap).Align(geom.Center)
 }
 
-// setAppearance makes the kiosk light or dark and keeps it.
+// setAppearance makes the kiosk "light", "dark" or "auto", following the
+// clock, and keeps it.
 func (k *Kiosk) setAppearance(a string) {
 	k.store.setAppearance(a)
 	if k.nav != nil {
 		k.nav.appearance.Set(a)
+	}
+	k.applyAppearance()
+}
+
+// setGlass sets how glass looks and keeps it.
+func (k *Kiosk) setGlass(g glassPref) {
+	k.store.setGlass(g)
+	if k.nav != nil {
+		k.nav.glass.Set(k.store.glass())
 	}
 	k.applyAppearance()
 }

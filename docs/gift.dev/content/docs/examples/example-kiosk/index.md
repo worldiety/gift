@@ -47,7 +47,8 @@ in the directory `werkbank` of the user's configuration directory; **General →
 - Open **Counter** from the dock, count, and swipe the bar at its bottom up: the app shrinks with the finger and
   goes back into its icon, and the home screen shows the new count. Opened again, it is as it was.
 - **Shop Floor** in Control Center shows the count large and dark for the shop floor, in guided access: nothing
-  else can be reached until five taps in the top left corner, and the passcode if one is set, end it.
+  else can be reached. Control Center still comes down, with **New Shift** and **End Shop Floor**, both behind the
+  passcode if one is set.
 - Open **Settings** from the dock and tap a network in **Wi-Fi**. *Halle 2* asks for a password, and the simulation takes any of eight characters or
   more; *Gast* is open, and *Lager* is known and joins without one.
 - Open the interface in **Ethernet** and set its IPv4 address to *Manual*, with an address, a subnet mask and a

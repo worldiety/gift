@@ -88,3 +88,30 @@ func TestTheLanguageComesFromTheLocale(t *testing.T) {
 		t.Error("the configured language is not taken")
 	}
 }
+
+func TestTheAutomaticAppearanceIsDarkAtNight(t *testing.T) {
+	at := func(h int) time.Time { return time.Date(2026, 12, 1, h, 30, 0, 0, time.Local) }
+	for h, want := range map[int]bool{6: true, 7: false, 12: false, 19: false, 20: true, 23: true} {
+		if got := darkAt("auto", at(h)); got != want {
+			t.Errorf("automatic at %d:30 is dark %v", h, got)
+		}
+	}
+	if darkAt("light", at(23)) || !darkAt("dark", at(12)) {
+		t.Error("a chosen appearance follows the clock")
+	}
+}
+
+func TestTheGlassIsKeptInPercent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "kiosk.json")
+	s := openStore(path)
+	if g := s.glass(); g.tint != defaultGlass || g.solid {
+		t.Fatalf("the glass starts as %+v", g)
+	}
+	if err := s.setGlass(glassPref{tint: 0, solid: true}); err != nil {
+		t.Fatal(err)
+	}
+	// Clear is the least tint there is, not the default.
+	if g := openStore(path).glass(); g.tint != 0.01 || !g.solid {
+		t.Fatalf("the glass came back as %+v", g)
+	}
+}

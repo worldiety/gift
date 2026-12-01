@@ -315,16 +315,40 @@ err := kiosk.Run(kiosk.Config{
 ### Guided access
 
 For guests, at a party or at a counter, `Kiosk.StartGuidedAccess` keeps the kiosk on one app, after Guided Access
-of iOS. The app fills the screen, with the status bar if `GuidedAccess.StatusBar` keeps it; there is no dock, no
-Control Center and no home bar, and neither the other apps nor the settings can be reached. Five taps within two
-seconds in the top left corner end it, after the passcode if the device has one, and only after a question if it
-has none, so a device that guests use needs a passcode. It lasts until it is ended or the program ends:
+of iOS. The app fills the screen, with the status bar if `GuidedAccess.StatusBar` keeps it; there is no dock and no
+home bar, and neither the other apps nor the settings can be reached. Control Center still comes down from the top
+edge, with nothing but the time, the program's controls marked `Control.Guided`, and a button that ends guided
+access (`GuidedAccess.End` names it). Each asks for the passcode first, every time, and Control Center closes before
+a control runs, so that what it opens is in sight. Without a passcode, ending only asks whether to end, so a device
+that guests use needs one. It lasts until it is ended or the program ends:
 
 ```go
-kiosk.App{Title: "Party", Hidden: true, Dark: true, View: party} // not in the dock
+kiosk.App{Title: "Party", Hidden: true, Dark: true, View: party}            // not in the dock
+kiosk.Control{Title: "Care", Icon: outline.Users, Guided: true, Action: care} // behind the code
 // ...
-k.StartGuidedAccess(2, kiosk.GuidedAccess{StatusBar: true})     // from a control, say
+k.StartGuidedAccess(2, kiosk.GuidedAccess{StatusBar: true, End: "End the Party"})
 ```
+
+A program that keeps a code of its own, with its own rules for it, passes `GuidedAccess.Digits` and
+`GuidedAccess.Unlock`, which checks a code beside the user interface and returns the error to show for a wrong one.
+`GuidedAccess.Ended` tells the program when guided access ended through Control Center.
+
+### The program's frame
+
+What a program needs beside its home screen and its apps:
+
+- `Config.Overlay` is a layer of the program over the whole screen, above the apps and the status bar and below
+  Control Center, in guided access too: where it presents its sheets and messages. It must let through what it
+  does not cover, as a `ui.Modal` with nothing presented does.
+- `Config.Root` is called at the start of every build of the kiosk's root: where the program makes the states that
+  its home screen, its apps and its overlay share.
+- `Config.Theme` gives the program's theme for the appearance in force. The kiosk asks again when the appearance
+  or guided access changes, so a program can have a theme of its own for guided access.
+- `Kiosk.Appearance` is what the settings chose in **Display**: light, dark, or automatic, which is dark from 8 pm to
+  7 am, and the tint of glass or reduced transparency. `Kiosk.GlassBackground` is a surface of glass as they want
+  it.
+- `Config.Start` gets the `gift.App` before the window opens, an image pipeline needs it, and `Config.Window`
+  adjusts the configuration of the window, with a handler of every tick, say.
 
 ### Languages
 

@@ -3941,6 +3941,35 @@ wie iPadOS:
     mit und ohne Code, Deutsch, Sprache aus der Locale). Nicht geprueft: das
     Fenster (kein Bildschirm verfuegbar), der Pi (nicht erreichbar).
 
+- Nachtrag (01.12.2026): was eventprint brauchte, um auf den Kiosk
+  umzuziehen.
+  - Gefuehrter Zugriff ohne Fuenf-Tipp-Ecke: das Kontrollzentrum kommt auch
+    dort herunter, zeigt aber nur die Uhrzeit, die `Control.Guided` des
+    Programms und einen Knopf zum Beenden (`GuidedAccess.End`); jedes fragt
+    jedes Mal nach dem Code, und das Kontrollzentrum schliesst, bevor ein
+    Steuerelement laeuft. Ohne Code fragt Beenden nur nach. Ein Programm mit
+    eigenem Code (eventprint: Betreuer-PIN mit Argon2 und eigener Sperre, die
+    zugleich Rechte freischaltet) gibt `GuidedAccess.Digits` und `Unlock`;
+    `Ended` meldet das Ende ueber das Kontrollzentrum.
+  - `Config.Overlay` (Ebene des Programms ueber allem ausser
+    Kontrollzentrum und Code, auch im gefuehrten Zugriff, fuer Dialoge und
+    Hinweise), `Config.Root` (gemeinsame Zustaende in der Wurzel),
+    `Config.Theme` (Theme des Programms, neu bei Erscheinungsbild und
+    gefuehrtem Zugriff), `Config.Start` und `Config.Window` (die `gift.App`
+    vor dem Fenster, die Backend-Konfiguration mit eigenem `OnUpdate`),
+    `Kiosk.OpenPage`.
+  - Anzeige: Erscheinungsbild Automatisch (20 bis 7 Uhr dunkel), Hell,
+    Dunkel; Glas mit Toenung und "Transparenz reduzieren"
+    (`Kiosk.Appearance`, `Kiosk.GlassBackground`, das Dock folgt). Die
+    Minute der Statusleiste schaltet das automatische Erscheinungsbild um.
+  - Linux ohne root: `CanWifi` und `CanNetwork` fragen NetworkManager
+    (`GetPermissions`), ob polkit dem Programm die Aktionen ohne Rueckfrage
+    erlaubt; eventprint laeuft als Dienstnutzer mit einer polkit-Regel.
+  - Geprueft: Tests ohne Fenster (Ende mit PIN, ohne PIN, mit Code des
+    Programms und falschem Code, Overlay ueber Apps und im gefuehrten
+    Zugriff, Erscheinungsbild und Glas, `OpenPage`). Nicht geprueft: Fenster,
+    Pi, `GetPermissions` auf einem echten System.
+
 ## 43. Native Benachrichtigungen
 
 Anlass (01.11.2026): Benachrichtigungen ausserhalb des Programmfensters, wie
