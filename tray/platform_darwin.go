@@ -23,7 +23,7 @@ import (
 // Objective-C runtime, the calls an AppKit program would make.
 //
 //	[[NSStatusBar systemStatusBar] statusItemWithLength:NSVariableStatusItemLength]
-//	[[item button] setImage:]  [[item button] setToolTip:]
+//	[[item button] setImage:]  [[item button] setToolTip:]  [[item button] setTitle:]
 //	[item setMenu:]                                   opens on a left and a right click
 //	[[NSStatusBar systemStatusBar] removeStatusItem:]
 //
@@ -59,7 +59,7 @@ import (
 // tray keeps the latest wanted state and a flag that a function is already
 // queued; a second update only replaces the state. The main thread applies
 // whatever is wanted when it runs, so a burst of Sets — a check mark toggled
-// in a loop — costs one rebuild of the menu. SetIcon and SetTooltip cost
+// in a loop — costs one rebuild of the menu. SetIcon, SetTooltip and SetTitle cost
 // none: they hand on the menu of the last Set unchanged, and the NSMenu built
 // from it stays where it is (see "Clicks").
 //
@@ -120,7 +120,7 @@ import (
 // lifetime of the old menu, which AppKit owns while it is open.
 //
 // The generation in the tags is that of the Set the menu was built from, not
-// of the latest state. SetIcon and SetTooltip make a new generation as well,
+// of the latest state. SetIcon, SetTooltip and SetTitle make a new generation as well,
 // and the portable half drops a click whose generation is not the newest; a
 // menu that is open while a tooltip counts would go deaf. They pass the menu
 // of the last Set on unchanged, the same slice, so a click in a menu built
@@ -169,6 +169,11 @@ const (
 	nsControlStateValueOn = 1
 
 	nsUTF8StringEncoding = 4
+
+	// nsImageOnly and nsImageLeft are NSCellImagePosition: the icon alone,
+	// or the icon left of the title.
+	nsImageOnly = 1
+	nsImageLeft = 2
 )
 
 // The sizes of the pictures, in points. 18 is what Apple's own template
@@ -206,7 +211,7 @@ type macSel struct {
 	addItem, separatorItem, setTarget, setTag, tag objc.SEL
 	setEnabled, setState, setSubmenu, trayClick    objc.SEL
 	screens, count, objectAtIndex, backingScale    objc.SEL
-	setAccessibilityLabel                          objc.SEL
+	setAccessibilityLabel, setImagePosition        objc.SEL
 }
 
 // macState is the process wide part: the frameworks, the one callback, the
@@ -340,6 +345,7 @@ func openMac() (*macState, error) {
 		objectAtIndex:         r("objectAtIndex:"),
 		backingScale:          r("backingScaleFactor"),
 		setAccessibilityLabel: r("setAccessibilityLabel:"),
+		setImagePosition:      r("setImagePosition:"),
 	}
 	if s.sel.statusBarClass == 0 || s.sel.menuClass == 0 || s.sel.menuItemClass == 0 || s.sel.imageClass == 0 {
 		return nil, fmt.Errorf("%w: AppKit loaded but its classes are not there", ErrUnsupported)
@@ -498,6 +504,7 @@ type prepared struct {
 	scale   float64
 	icon    []byte
 	tooltip string
+	title   string
 	menu    []macEntry
 }
 
@@ -586,18 +593,30 @@ func (t *macTray) apply() {
 	if im := s.newImage(p.icon, barIconPoints); im != 0 {
 		btn.Send(s.sel.setImage, im)
 		im.Send(s.sel.release)
-		// The dot of an earlier icon that drew nothing, if there was one.
-		none := s.newString("")
-		btn.Send(s.sel.setTitle, none)
-		none.Send(s.sel.release)
+		// The title right of the icon, or none, which also clears the dot of
+		// an earlier icon that drew nothing. A space keeps the text off the
+		// icon, as in the items of the system.
+		title, position := "", uint64(nsImageOnly)
+		if p.title != "" {
+			title, position = " "+p.title, nsImageLeft
+		}
+		ns := s.newString(title)
+		btn.Send(s.sel.setTitle, ns)
+		ns.Send(s.sel.release)
+		btn.Send(s.sel.setImagePosition, position)
 	} else {
 		// A symbol that draws nothing at this size would leave an item of
-		// no width: there, but impossible to find or to click.
-		t.logf(slog.LevelWarn, "the tray icon draws nothing, showing a dot instead")
+		// no width: there, but impossible to find or to click. The title
+		// alone will do, and a dot where there is none.
+		t.logf(slog.LevelWarn, "the tray icon draws nothing, showing the title or a dot instead")
 		btn.Send(s.sel.setImage, objc.ID(0))
-		dot := s.newString("•")
-		btn.Send(s.sel.setTitle, dot)
-		dot.Send(s.sel.release)
+		text := p.title
+		if text == "" {
+			text = "•"
+		}
+		ns := s.newString(text)
+		btn.Send(s.sel.setTitle, ns)
+		ns.Send(s.sel.release)
 	}
 	var tip objc.ID
 	if p.tooltip != "" {
@@ -733,6 +752,7 @@ func prepareBar(st state, scale float64) *prepared {
 		scale:   scale,
 		icon:    templatePNG(st.icon.Rasterize(pixels(barIconPoints, scale))),
 		tooltip: st.tooltip,
+		title:   st.title,
 	}
 }
 

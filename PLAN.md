@@ -4364,6 +4364,7 @@ Tray tut nichts und meldet `ErrUnsupported`. Paket `tray`.
 |---|---|---|---|
 | Icon | NSStatusItem, Template-Bild | HICON, Shell_NotifyIconW | IconPixmap, ARGB32 |
 | Tooltip | toolTip des Buttons | szTip, 127 UTF-16-Einheiten | Property ToolTip |
+| Text neben dem Icon | title des Buttons | keiner | XAyatanaLabel, nur manche Panels |
 | Menuetext | NSMenuItem | MENUITEMINFOW, `&` als Mnemonic | dbusmenu `label`, `_` als Mnemonic |
 | Symbol im Eintrag | image (Template) | hbmpItem, 32-Bit-DIB | `icon-data` (PNG) |
 | Trennstrich | separatorItem | MFT_SEPARATOR | `type` "separator" |
@@ -4378,6 +4379,28 @@ Tray tut nichts und meldet `ErrUnsupported`. Paket `tray`.
 gibt, und den Linksklick mit eigener Bedeutung: ein Klick, links oder
 rechts, oeffnet ueberall das Menue. Das Icon ist ein `ui.Symbol`, also eine
 Maske; macOS faerbt sie selbst, fuer Windows und Linux faerbt `tray`.
+
+### Text neben dem Icon (01.12.2026)
+
+Anlass: Timelogiety zeigt die heute gebuchte Zeit neben seinem Icon.
+`Config.Title` und `Tray.SetTitle` geben dem Icon einen kurzen Text, wo das
+System Platz dafuer hat, und sind darum kein Versprechen fuer alle drei:
+
+- macOS: `setTitle:` des Buttons mit `NSImageLeft`, ein Leerzeichen vor dem
+  Text wie bei den Items des Systems; in der Farbe der Menueleiste. Ohne
+  Titel wieder `NSImageOnly`. Geprueft in `TestMacOSMenuBar`.
+- Linux: die Erweiterung von Canonicals AppIndicator, Properties
+  `XAyatanaLabel` und `XAyatanaLabelGuide` und das Signal
+  `XAyatanaNewLabel(ss)`. Die AppIndicator-Erweiterung von GNOME und die
+  Indicator-Applets von Unity und MATE zeigen ihn, KDE Plasma, xfce4-panel
+  und waybar nicht. Mit dem gefaelschten Bus geprueft, nicht auf einem
+  echten Panel.
+- Windows: der Infobereich hat keinen Platz fuer Text, der Titel wird nicht
+  gezeigt. Eine Anwendung, deren Text ueberall zu sehen sein muss, schreibt
+  ihn auch in den Tooltip.
+
+Wie SetTooltip behaelt SetTitle das Menue, damit ein Titel, der jede Minute
+weiterzaehlt, ein offenes Menue nicht taub macht.
 
 ### macOS: umgesetzt und geprueft (02.11.2026)
 

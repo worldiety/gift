@@ -460,6 +460,36 @@ func TestMacOSMenuBar(t *testing.T) {
 	expect("replaced")
 	expectNone()
 
+	// A title next to the icon, which keeps the menu, and none again.
+	selTitle, selPosition := r("title"), r("imagePosition")
+	var menuBefore objc.ID
+	onMain(t, func() { menuBefore = p.item.Send(selMenu) })
+	if err := tr.SetTitle("06:12"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor("the title", func() bool {
+		want := mac.newString(" 06:12")
+		defer want.Send(selRelease)
+		btn := p.item.Send(selButton)
+		title := btn.Send(selTitle)
+		return title != 0 && objc.Send[bool](title, selEqual, want) && objc.Send[uint64](btn, selPosition) == nsImageLeft
+	})
+	onMain(t, func() {
+		if p.item.Send(selMenu) != menuBefore {
+			t.Error("SetTitle rebuilt the menu")
+		}
+		t.Logf("button frame with the title %+v", objc.Send[nsRect](p.item.Send(selButton), selFrame))
+	})
+	time.Sleep(wait)
+	if err := tr.SetTitle(""); err != nil {
+		t.Fatal(err)
+	}
+	waitFor("the title to go", func() bool {
+		btn := p.item.Send(selButton)
+		title := btn.Send(selTitle)
+		return (title == 0 || objc.Send[int](title, r("length")) == 0) && objc.Send[uint64](btn, selPosition) == nsImageOnly
+	})
+
 	if err := tr.Remove(); err != nil {
 		t.Fatal(err)
 	}

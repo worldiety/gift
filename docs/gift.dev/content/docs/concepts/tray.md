@@ -29,8 +29,8 @@ _ = t.Set([]tray.Item{
 ```
 
 Nothing is shown before the first `Set`: an icon without a menu would open nothing. `OnClick` runs on the UI goroutine,
-through `Post`. `SetIcon` and `SetTooltip` change the icon and the tooltip in place, `Remove` takes the icon out of the
-bar, and a later `Set` puts it back. The [kitchen sink](../../examples/example-kitchensink/) has a page to try it,
+through `Post`. `SetIcon`, `SetTooltip` and `SetTitle` change the icon, the tooltip and the text next to the icon in
+place, `Remove` takes the icon out of the bar, and a later `Set` puts it back. The [kitchen sink](../../examples/example-kitchensink/) has a page to try it,
 under System, and [`cmd/example-tray`](https://github.com/worldiety/gift/tree/main/cmd/example-tray) is a small
 application that lives in the menu bar.
 
@@ -51,8 +51,9 @@ func menu() []tray.Item {
 ```
 
 A click that arrives after a `Set` has replaced the menu it was made in is dropped, because the entry it was meant for
-may no longer exist. That holds for a `Set` of the same entries as well: every `Set` makes a new menu. `SetIcon` and
-`SetTooltip` keep the menu, and a click in a menu that is open while the tooltip changes still counts.
+may no longer exist. That holds for a `Set` of the same entries as well: every `Set` makes a new menu. `SetIcon`,
+`SetTooltip` and `SetTitle` keep the menu, and a click in a menu that is open while the tooltip or the title changes
+still counts.
 
 A menu needs at least one entry that is not a separator; `Set` refuses an empty one, since a click on the icon would
 open nothing.
@@ -71,6 +72,24 @@ The icon is a mask, not a picture: macOS draws it in the colour of the menu bar,
 Windows and for the panels of Linux. Keyboard shortcuts in the menu, coloured icons, an action of its own for the left
 click, a badge on the icon and radio groups differ too much between the systems, or exist on one only, to promise
 them. A message beside the icon is a [notification](../notifications/).
+
+## Text next to the icon
+
+`Config.Title` and `SetTitle` put a short text next to the icon — a counter, a time, a state — where the system has
+room for one. It is not part of what every system can do:
+
+- macOS shows it beside the icon in the menu bar, in the colour of the bar.
+- Linux hands it to the panel as the label of an AppIndicator. The AppIndicator extension of GNOME and the indicator
+  applets of Unity and MATE show it; KDE Plasma, xfce4-panel and waybar show the icon alone.
+- Windows has no room for text in the notification area and shows the icon alone.
+
+An application whose text has to be seen everywhere puts it into the tooltip as well:
+
+```go
+clock := "06:12"
+_ = t.SetTitle(clock)
+_ = t.SetTooltip("Worked today: " + clock)
+```
 
 ## Platforms
 
@@ -151,7 +170,7 @@ the first.
 
 ## Threads
 
-`Set`, `SetIcon`, `SetTooltip` and `Remove` may be called from any goroutine. They check the menu at once and return
+`Set`, `SetIcon`, `SetTooltip`, `SetTitle` and `Remove` may be called from any goroutine. They check the menu at once and return
 an error for an entry no system can display: an empty title, a line break, a submenu with an `OnClick`, a menu deeper
 than `tray.MaxDepth` or longer than `tray.MaxItems`, a menu without an entry. The change itself may be applied after
 they return, on the thread the platform needs. A system that is there but not ready keeps the change and catches up by
