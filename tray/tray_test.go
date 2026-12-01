@@ -335,3 +335,46 @@ func TestTheSameMenuIsTheSliceOfOneSet(t *testing.T) {
 		t.Error("two equal menus of two Sets are the same")
 	}
 }
+
+func TestTheTitleReachesThePlatformAndKeepsTheMenu(t *testing.T) {
+	tr, p, _ := fake(Config{Icon: outline.User, Title: "06:12"})
+	if err := tr.SetTitle("06:13"); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.states) != 0 {
+		t.Fatal("SetTitle before Set showed the icon")
+	}
+	if err := tr.Set(oneEntry); err != nil {
+		t.Fatal(err)
+	}
+	if err := tr.SetTitle("06:14"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tr.SetTitle(""); err != nil {
+		t.Fatal(err)
+	}
+	s := p.states
+	if len(s) != 3 || s[0].title != "06:13" || s[1].title != "06:14" || s[2].title != "" {
+		t.Fatalf("titles %+v", s)
+	}
+	if &s[0].menu[0] != &s[1].menu[0] || &s[0].menu[0] != &s[2].menu[0] {
+		t.Fatal("SetTitle replaced the menu slice")
+	}
+	if err := tr.SetTitle("two\nlines"); err == nil || len(p.states) != 3 {
+		t.Fatalf("a title on two lines: %v, %d states", err, len(p.states))
+	}
+	if err := tr.SetIcon(outline.CameraPhoto); err != nil || p.states[3].title != "" {
+		t.Fatalf("SetIcon changed the title: %v %+v", err, p.states[3])
+	}
+}
+
+func TestATitleNoSystemCanShowIsDropped(t *testing.T) {
+	var logs bytes.Buffer
+	tr, p, _ := fake(Config{Icon: outline.User, Title: "a\x00b", Logger: slog.New(slog.NewTextHandler(&logs, nil))})
+	if err := tr.Set(oneEntry); err != nil {
+		t.Fatal(err)
+	}
+	if p.states[0].title != "" || !strings.Contains(logs.String(), "Config.Title is dropped") {
+		t.Fatalf("title %q, log %s", p.states[0].title, logs.String())
+	}
+}

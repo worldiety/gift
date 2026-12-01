@@ -77,6 +77,7 @@ func main() {
 		AppID:   "dev.gift.example-tray",
 		Icon:    symbols[m.symbol].symbol,
 		Tooltip: tooltip(),
+		Title:   title(),
 		Post:    app.Post,
 		Logger:  logger,
 	})
@@ -142,7 +143,7 @@ func menu() []tray.Item {
 			{Title: "Icon", Symbol: symbols[m.symbol].symbol, Items: icons},
 			{Title: "Reset the counter", Symbol: outline.TrashBin, OnClick: func() {
 				m.clicks = 0
-				report("The counter is back at 0.", icon.SetTooltip(tooltip()))
+				report("The counter is back at 0.", errors.Join(icon.SetTooltip(tooltip()), icon.SetTitle(title())))
 			}},
 		}},
 		tray.Separator(),
@@ -150,18 +151,25 @@ func menu() []tray.Item {
 	}
 }
 
-// counted wraps an OnClick so that it counts the click, in the window and
-// in the tooltip, which SetTooltip changes without touching the menu.
+// counted wraps an OnClick so that it counts the click, in the window, in
+// the tooltip and next to the icon, which SetTooltip and SetTitle change
+// without touching the menu.
 func counted(fn func()) func() {
 	return func() {
 		m.clicks++
 		fn()
-		report(m.status, icon.SetTooltip(tooltip()))
+		report(m.status, errors.Join(icon.SetTooltip(tooltip()), icon.SetTitle(title())))
 	}
 }
 
 func tooltip() string {
 	return fmt.Sprintf("gift tray: %d clicks", m.clicks)
+}
+
+// title is the counter next to the icon, where the system shows a text
+// there; see tray.Config.Title.
+func title() string {
+	return fmt.Sprintf("%d", m.clicks)
 }
 
 // changed sets the menu again after the model changed what it shows.

@@ -31,6 +31,9 @@
 //
 //   - one icon, a [ui.Symbol], which every system tints itself or which this
 //     package tints to match the bar, and a tooltip;
+//   - a short title next to the icon, where the system has room for one:
+//     the menu bar of macOS and the panels of Linux that show the label of
+//     an AppIndicator; see [Config.Title];
 //   - a menu that opens on a click on the icon, left or right, on every
 //     system alike;
 //   - entries with a title and optionally a symbol, separators, disabled
@@ -52,8 +55,8 @@
 // A click that arrives after a Set has replaced the menu it was made in is
 // dropped, because the entry it was meant for may no longer exist or may now
 // mean something else. That holds for a Set of the same entries as well: the
-// menu of every Set is a new one. SetIcon and SetTooltip keep the menu, and
-// a click in it still counts.
+// menu of every Set is a new one. SetIcon, SetTooltip and SetTitle keep the
+// menu, and a click in it still counts.
 //
 // A menu has at least one entry that is not a separator; Set refuses one
 // without, since a click on the icon would open nothing.
@@ -167,6 +170,19 @@ type Config struct {
 	// Tooltip is shown when the pointer rests on the icon. It may be empty.
 	Tooltip string
 
+	// Title is a short text shown next to the icon — a counter, a time, a
+	// state — and may be empty.
+	//
+	// macOS shows it beside the icon in the menu bar, in the colour of the
+	// bar. Linux hands it to the panel as the label of an AppIndicator
+	// (XAyatanaLabel), which the AppIndicator extension of GNOME, the
+	// indicator applet of Unity and MATE and some other panels show; KDE
+	// Plasma, xfce4-panel and waybar do not. The notification area of
+	// Windows has no room for text at all and shows the icon alone. An
+	// application whose title has to be seen everywhere puts it into the
+	// tooltip as well.
+	Title string
+
 	// Post runs a function on the UI executor; in an application it is
 	// [github.com/worldiety/gift.App.Post]. A nil Post means that clicks are
 	// not delivered.
@@ -220,6 +236,7 @@ type Tray struct {
 	mu       sync.Mutex
 	icon     ui.Symbol
 	tooltip  string
+	title    string
 	menu     []entry
 	clicks   []func()
 	gen      uint64
@@ -253,6 +270,7 @@ type state struct {
 	gen     uint64
 	icon    ui.Symbol
 	tooltip string
+	title   string
 	menu    []entry
 }
 
@@ -267,7 +285,7 @@ type platform interface {
 	// [ErrUnsupported] means "not now": the state is kept and shown when the
 	// platform becomes ready, and the portable half logs it once.
 	//
-	// SetIcon and SetTooltip hand on the menu slice of the last Set
+	// SetIcon, SetTooltip and SetTitle hand on the menu slice of the last Set
 	// unchanged, and every Set makes a new one. A platform may therefore
 	// compare the slices by identity to learn that only the icon or the
 	// tooltip changed, keep the menu the user may have open, and report a
@@ -280,7 +298,7 @@ type platform interface {
 
 // sameMenu reports whether a and b are the menu of one [Tray.Set], which is
 // the rule of [platform.update]: the portable half keeps the slice of a Set
-// until the next one, SetIcon and SetTooltip pass it on unchanged, and every
+// until the next one, SetIcon, SetTooltip and SetTitle pass it on unchanged, and every
 // Set converts into a new slice, so the same backing array means the same
 // entries with the same ids. Two empty menus count as the same; neither has
 // anything to click.
@@ -318,6 +336,11 @@ func newTray(cfg Config, open func(openConfig) (platform, error)) *Tray {
 		t.logf(slog.LevelWarn, "Config.Tooltip is dropped", "error", err)
 	} else {
 		t.tooltip = t.capped("tooltip", cfg.Tooltip)
+	}
+	if err := checkText(cfg.Title); err != nil {
+		t.logf(slog.LevelWarn, "Config.Title is dropped", "error", err)
+	} else {
+		t.title = t.capped("title", cfg.Title)
 	}
 	return t
 }
@@ -416,6 +439,24 @@ func (t *Tray) SetTooltip(s string) error {
 	return t.push()
 }
 
+// SetTitle replaces the text next to the icon; see [Config.Title] for where
+// it is shown. It takes effect at once if the icon is shown, and with the
+// next [Tray.Set] otherwise. Like SetTooltip it keeps the menu, and a click
+// in a menu that is open meanwhile still counts, so a title that changes
+// every minute does not make the menu deaf.
+func (t *Tray) SetTitle(s string) error {
+	if err := checkText(s); err != nil {
+		return err
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.title = t.capped("title", s)
+	if !t.shown {
+		return nil
+	}
+	return t.push()
+}
+
 // Remove takes the icon out of the bar. A click on the menu that is still
 // open, if any, is dropped. A later [Tray.Set] shows the icon again. Removing
 // an icon that is not shown does nothing.
@@ -447,7 +488,7 @@ func (t *Tray) push() error {
 	}
 	t.gen++
 	t.shown = true
-	err := p.update(state{gen: t.gen, icon: t.icon, tooltip: t.tooltip, menu: t.menu})
+	err := p.update(state{gen: t.gen, icon: t.icon, tooltip: t.tooltip, title: t.title, menu: t.menu})
 	switch {
 	case err == nil:
 		if t.waiting {

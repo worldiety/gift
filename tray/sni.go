@@ -232,6 +232,7 @@ type sni struct {
 	gen      uint64
 	title    string
 	tooltip  string
+	label    string
 	status   string
 	pixmaps  []any
 	menu     *menuLayout
@@ -455,10 +456,10 @@ func (s *sni) step() {
 		s.hide()
 		return
 	}
-	icon, tip, title, menu := s.publish(want)
+	icon, tip, title, label, menu := s.publish(want)
 	status := s.setStatus("Active")
 	if s.owned && s.registered {
-		s.emitChanges(icon, tip, title, menu, status)
+		s.emitChanges(icon, tip, title, label, menu, status)
 		return
 	}
 	if !watcher || s.refused {
@@ -473,11 +474,11 @@ func (s *sni) step() {
 // publish makes want what the host reads, and reports what changed.
 //
 // The menu is built anew, with new ids and a LayoutUpdated, for every Set,
-// even one of the same entries, and kept for SetIcon and SetTooltip, which
+// even one of the same entries, and kept for SetIcon, SetTooltip and SetTitle, which
 // hand on the slice of the last Set ([sameMenu]); that is the rule of the
 // other platforms. A click in the kept menu is reported under the newest
 // generation, and one in a replaced menu names an id that no longer exists.
-func (s *sni) publish(want state) (icon, tip, title, menu bool) {
+func (s *sni) publish(want state) (icon, tip, title, label, menu bool) {
 	pixmaps := sniPixmaps(want.icon)
 	s.mu.Lock()
 	keep := s.menuOf != nil && sameMenu(s.menuOf, want.menu)
@@ -497,7 +498,8 @@ func (s *sni) publish(want state) (icon, tip, title, menu bool) {
 	icon = !slices.EqualFunc(s.pixmaps, pixmaps, pixmapEqual)
 	tip = s.tooltip != want.tooltip
 	title = s.title != newTitle
-	s.pixmaps, s.tooltip, s.title = pixmaps, want.tooltip, newTitle
+	label = s.label != want.title
+	s.pixmaps, s.tooltip, s.title, s.label = pixmaps, want.tooltip, newTitle, want.title
 	if !keep {
 		s.menu, s.menuOf = next, want.menu
 		if s.menuOf == nil {
@@ -506,7 +508,7 @@ func (s *sni) publish(want state) (icon, tip, title, menu bool) {
 		s.revision++
 		menu = true
 	}
-	return icon, tip, title, menu
+	return icon, tip, title, label, menu
 }
 
 // setStatus publishes the Status property and reports whether it changed.
@@ -522,7 +524,7 @@ func (s *sni) setStatus(st string) bool {
 // emitChanges sends a signal for every property that changed. A connection
 // that is gone fails every one of them, every update; that is logged once
 // until a signal goes out again.
-func (s *sni) emitChanges(icon, tip, title, menu, status bool) {
+func (s *sni) emitChanges(icon, tip, title, label, menu, status bool) {
 	emit := func(path dbus.ObjectPath, iface, member string, sig dbus.Signature, args ...any) {
 		if err := s.bus.Emit(path, iface, member, sig, args...); err != nil {
 			s.failed("emit", slog.LevelError, "sending a tray signal failed", "signal", member, "error", err)
@@ -538,6 +540,12 @@ func (s *sni) emitChanges(icon, tip, title, menu, status bool) {
 	}
 	if tip {
 		emit(sniItemPath, sniItemIface, "NewToolTip", "")
+	}
+	if label {
+		s.mu.Lock()
+		l := s.label
+		s.mu.Unlock()
+		emit(sniItemPath, sniItemIface, "XAyatanaNewLabel", "ss", l, l)
 	}
 	if status {
 		s.mu.Lock()
@@ -600,7 +608,7 @@ func (s *sni) hide() {
 	}
 	if s.unique {
 		if s.setStatus("Passive") && s.registered {
-			s.emitChanges(false, false, false, false, true)
+			s.emitChanges(false, false, false, false, false, true)
 		}
 		return
 	}
@@ -678,6 +686,12 @@ func (s *sni) itemInterface() *dbus.Interface {
 			}},
 			"ItemIsMenu": constant("b", true),
 			"Menu":       constant("o", sniMenuPath),
+			// The text next to the icon, [Config.Title], in the extension of
+			// Canonical's AppIndicator that the panels which show one read.
+			// The guide is the text whose width the panel keeps free; the
+			// label itself, which is all a tray knows of its future texts.
+			"XAyatanaLabel":      str(func() string { s.mu.Lock(); defer s.mu.Unlock(); return s.label }),
+			"XAyatanaLabelGuide": str(func() string { s.mu.Lock(); defer s.mu.Unlock(); return s.label }),
 		},
 		Methods: map[string]dbus.Method{
 			"Activate": {In: "ii", Call: func(*dbus.Message) ([]any, error) {
@@ -695,6 +709,7 @@ func (s *sni) itemInterface() *dbus.Interface {
 			"NewOverlayIcon":   "",
 			"NewToolTip":       "",
 			"NewStatus":        "s",
+			"XAyatanaNewLabel": "ss",
 		},
 	}
 }

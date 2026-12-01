@@ -1065,3 +1065,36 @@ func TestADisabledSubmenuIsClosed(t *testing.T) {
 		t.Fatalf("click %+v, want gen 1 id 3", got)
 	}
 }
+
+func TestTheTitleIsTheAyatanaLabel(t *testing.T) {
+	s, b, _ := newTestSNI(t)
+	menu := testMenu()
+	show(t, s, state{gen: 1, icon: outline.User, tooltip: "Photos", title: "06:12", menu: menu})
+	for _, name := range []string{"XAyatanaLabel", "XAyatanaLabelGuide"} {
+		if got := b.prop(t, sniItemPath, sniItemIface, name); got != "06:12" {
+			t.Errorf("%s = %#v", name, got)
+		}
+	}
+	b.emitted()
+
+	// Only the label changes: one signal, with label and guide, and the menu stays.
+	show(t, s, state{gen: 2, icon: outline.User, tooltip: "Photos", title: "06:13", menu: menu})
+	var label []any
+	for _, m := range b.signals {
+		if m.Member == "XAyatanaNewLabel" {
+			label = m.Body
+		}
+	}
+	if got := b.emitted(); !reflect.DeepEqual(got, []string{"XAyatanaNewLabel"}) {
+		t.Fatalf("signals %v, want only the label", got)
+	}
+	if !reflect.DeepEqual(label, []any{"06:13", "06:13"}) {
+		t.Fatalf("XAyatanaNewLabel %v", label)
+	}
+
+	// No title is an empty label, which the panels show as the icon alone.
+	show(t, s, state{gen: 3, icon: outline.User, tooltip: "Photos", menu: menu})
+	if got := b.prop(t, sniItemPath, sniItemIface, "XAyatanaLabel"); got != "" {
+		t.Errorf("label %#v without a title", got)
+	}
+}

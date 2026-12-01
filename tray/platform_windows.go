@@ -36,6 +36,9 @@ import (
 // array of WCHAR anyway, so the natural layout of Go is the right one on
 // both.
 //
+// The notification area has no room for text: [Config.Title] is not shown
+// here, and an application that needs it seen puts it into the tooltip.
+//
 // # One thread, one window
 //
 // The shell reports clicks on the icon as a message to a window, and a popup
