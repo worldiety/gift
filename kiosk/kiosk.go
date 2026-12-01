@@ -3,6 +3,7 @@ package kiosk
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -22,9 +23,23 @@ type Config struct {
 	// empty, and Version the version of the program.
 	Title, Version string
 
-	// App is the program: the view the kiosk shows when the settings are
-	// closed.
-	App func(ctx *gift.Context, k *Kiosk) gift.View
+	// Home is the home screen: the program's own view on the wallpaper,
+	// between the status bar and the dock, where iPadOS has its grid of
+	// icons. Nil leaves the wallpaper bare.
+	Home func(ctx *gift.Context, k *Kiosk) gift.View
+	// Apps are the apps of the program, in the dock in this order, before
+	// Settings. Each opens over the home screen and goes back into the dock
+	// with the home bar.
+	Apps []App
+	// Wallpaper is what lies behind the home screen, a picture best: the
+	// dock's glass blurs a picture once and keeps it. Nil is a gradient in
+	// the colours of the appearance.
+	Wallpaper func(ctx *gift.Context, k *Kiosk) gift.View
+	// Status adds the program's items to the status bar, before Wi-Fi.
+	Status func(ctx *gift.Context, k *Kiosk) []StatusItem
+	// Controls are the program's controls in Control Center, after those
+	// of the system.
+	Controls []Control
 	// Pages are settings of the program, listed after those of the system.
 	Pages []Page
 
@@ -47,9 +62,6 @@ type Config struct {
 	// SizeClass fixes the layout of the settings; the zero value chooses by
 	// the width of the window.
 	SizeClass SizeClass
-	// Entry is how the settings are opened from the program.
-	Entry Entry
-
 	// Width and Height are the size of the window on a desktop in logical
 	// pixels, 1100 by 720 if zero; as the kiosk of its device the program
 	// fills the screen.
@@ -122,23 +134,48 @@ const (
 // settings take the Regular layout.
 const RegularWidth = 680
 
-// Entry is how the settings are opened from the program.
-type Entry uint8
+// App is an app of the program: an icon in the dock that opens its view
+// over the home screen.
+type App struct {
+	// Title names the app under its icon; Icon and Tint draw the icon.
+	Title string
+	Icon  ui.Symbol
+	Tint  ui.Color
+	// Protected apps ask for the PIN when [AreaApp] is protected.
+	Protected bool
+	// View builds the app. It has the screen between the status bar and
+	// the home bar, and draws its own background there.
+	View func(ctx *gift.Context, k *Kiosk) gift.View
+}
 
-// The entries of [Config.Entry].
-const (
-	// EntryButton puts a small gear in the top right corner.
-	EntryButton Entry = iota
-	// EntryCorner opens the settings after five taps within two seconds in
-	// the top left corner, which a guest does not find.
-	EntryCorner
-	// EntryNone leaves it to the program, which calls
-	// [Kiosk.OpenSettings].
-	EntryNone
-)
+// StatusItem is an item of the status bar: a symbol, a short text, or both.
+type StatusItem struct {
+	Icon ui.Symbol
+	Text string
+	// Tint colours the symbol; the zero value is the colour of the text.
+	Tint ui.Color
+}
 
-// Kiosk is a gift program as the operating system of a device: the program,
-// and settings after those of iOS for the device it runs on. It is made by
+// Control is a control of the program in Control Center: a button, or a
+// switch if it has On.
+type Control struct {
+	// Title names the control, Icon draws it and Tint fills its circle
+	// while it is on.
+	Title string
+	Icon  ui.Symbol
+	Tint  ui.Color
+	// On reports whether the switch is on; nil makes the control a button.
+	On func() bool
+	// Action runs when the control is tapped, on the UI goroutine.
+	Action func(k *Kiosk)
+	// Protected controls ask for the PIN when [AreaApp] is protected.
+	Protected bool
+}
+
+// Kiosk is a gift program as the operating system of a device, after
+// iPadOS: a status bar with the time, Control Center pulled down from it,
+// the program's home screen on a wallpaper, a dock of the program's apps and
+// of Settings, and the settings of the device it runs on. It is made by
 // [New] and shown by [Kiosk.View], or by [Run] in a window of its own.
 type Kiosk struct {
 	cfg Config
@@ -150,11 +187,47 @@ type Kiosk struct {
 
 	store *store
 
-	// The navigation of the settings, which the program opens and closes
-	// from event handlers.
-	open   *gift.State[bool]
-	path   *gift.State[string]
-	toggle func(bool)
+	// nav is the navigation of the frame, which the program changes from
+	// event handlers; nil until the first build.
+	nav *frame
+}
+
+// frame is the navigation of the kiosk: which app is in front, which are
+// kept behind, Control Center, the page of the settings and the PIN.
+type frame struct {
+	// front is the app in front, -1 for the home screen; closing the app
+	// that goes back into the dock, -1 for none; launched the apps opened
+	// since the start, one bit each, which stay mounted, hidden, with what
+	// they showed.
+	front, closing *gift.State[int]
+	launched       *gift.State[uint64]
+	// center opens and closes Control Center; see [ccRequest]. ccShown says
+	// whether its panel is mounted: while it is pulled, open, or moving.
+	center  *gift.State[ccRequest]
+	ccShown *gift.State[bool]
+	// path is the page of the settings, unlocked whether the PIN was given
+	// since the settings or Control Center opened, asking what it is asked
+	// for: a path, openSettings or unlockThen.
+	path     *gift.State[string]
+	unlocked *gift.State[bool]
+	asking   *gift.State[string]
+	// then is what runs once the PIN is given, for unlockThen.
+	then func()
+	// appearance is "light" or "dark", as the settings chose it.
+	appearance *gift.State[string]
+	// tick counts the minutes, for the clock and what the status bar reads
+	// from the system.
+	tick *gift.State[int]
+	// class is the size class of the window.
+	class *gift.State[SizeClass]
+	navi  *navigator
+}
+
+// ccRequest is a request of the program to open or close Control Center;
+// gen tells a new one from the last.
+type ccRequest struct {
+	open bool
+	gen  int
 }
 
 // New returns the kiosk of cfg.
@@ -164,6 +237,9 @@ func New(cfg Config) (*Kiosk, error) {
 	}
 	if cfg.Title == "" {
 		cfg.Title = cfg.Name
+	}
+	if len(cfg.Apps) > maxApps {
+		return nil, fmt.Errorf("kiosk: %d apps, at most %d fit the dock", len(cfg.Apps), maxApps)
 	}
 	if cfg.System == nil {
 		cfg.System = system.Open()
@@ -220,20 +296,116 @@ func (k *Kiosk) post(fn func()) {
 	k.app.Post(fn)
 }
 
-// OpenSettings opens the settings, asking for the PIN first if it protects
-// them. It is for [EntryNone] and must be called on the UI goroutine, from
-// an event handler.
-func (k *Kiosk) OpenSettings() {
-	if k.toggle != nil {
-		k.toggle(true)
+// maxApps is how many apps the program may have: one bit each, with
+// Settings, in [frame.launched].
+const maxApps = 63
+
+// settingsApp is the index of Settings among the apps: after the program's.
+func (k *Kiosk) settingsApp() int { return len(k.cfg.Apps) }
+
+// Open brings app i of [Config.Apps] to the front, asking for the PIN first
+// if it is protected. It must be called on the UI goroutine, from an event
+// handler.
+func (k *Kiosk) Open(i int) {
+	if k.nav == nil || i < 0 || i > k.settingsApp() {
+		return
+	}
+	if i == k.settingsApp() {
+		k.OpenSettings()
+		return
+	}
+	if k.cfg.Apps[i].Protected {
+		k.unlockThen(AreaApp, func() { k.front(i) })
+		return
+	}
+	k.front(i)
+}
+
+// Home closes the app in front, which goes back into the dock, and shows
+// the home screen.
+func (k *Kiosk) Home() {
+	f := k.nav
+	if f == nil || f.front.Get() < 0 {
+		return
+	}
+	i := f.front.Get()
+	f.closing.Set(i)
+	f.front.Set(-1)
+	f.unlocked.Set(false)
+	if i == k.settingsApp() {
+		f.path.Set("")
 	}
 }
 
-// CloseSettings closes the settings and returns to the program.
-func (k *Kiosk) CloseSettings() {
-	if k.toggle != nil {
-		k.toggle(false)
+// OpenSettings opens the settings, asking for the PIN first if it protects
+// them. It must be called on the UI goroutine, from an event handler.
+func (k *Kiosk) OpenSettings() { k.openSettingsAt("") }
+
+// openSettingsAt opens the settings at the page of path.
+func (k *Kiosk) openSettingsAt(path string) {
+	f := k.nav
+	if f == nil {
+		return
 	}
+	k.unlockThen(AreaSettings, func() {
+		f.path.Set("")
+		if path != "" {
+			f.navi.go_(path)
+		}
+		k.front(k.settingsApp())
+	})
+}
+
+// CloseSettings closes the settings and returns to the home screen.
+func (k *Kiosk) CloseSettings() {
+	if k.nav != nil && k.nav.front.Get() == k.settingsApp() {
+		k.Home()
+	}
+}
+
+// SizeClass is the layout of the kiosk, Compact or Regular, for a home
+// screen or an app that lays itself out the same way; the view of ctx is
+// built again when it changes.
+func (k *Kiosk) SizeClass(ctx *gift.Context) SizeClass {
+	if k.cfg.SizeClass != Automatic {
+		return k.cfg.SizeClass
+	}
+	if k.nav == nil || k.nav.class == nil {
+		return Regular
+	}
+	return ctx.Read(k.nav.class)
+}
+
+// ShowControlCenter opens or closes Control Center.
+func (k *Kiosk) ShowControlCenter(open bool) {
+	if k.nav == nil {
+		return
+	}
+	r := k.nav.center.Get()
+	k.nav.center.Set(ccRequest{open: open, gen: r.gen + 1})
+}
+
+// front brings app i to the front, without asking.
+func (k *Kiosk) front(i int) {
+	f := k.nav
+	if f.closing.Get() == i {
+		f.closing.Set(-1)
+	}
+	f.launched.Set(f.launched.Get() | 1<<uint(i))
+	f.front.Set(i)
+	k.ShowControlCenter(false)
+}
+
+// unlockThen runs fn, after the PIN if it protects area and was not given
+// yet.
+func (k *Kiosk) unlockThen(area Area, fn func()) {
+	f := k.nav
+	if !k.guarded(area) || f.unlocked.Get() {
+		fn()
+		return
+	}
+	f.then = fn
+	f.asking.Set(unlockThen)
 }
 
 // do runs fn on a goroutine and hands its error to then on the UI

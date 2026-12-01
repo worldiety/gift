@@ -272,21 +272,41 @@ only reports the path. Directories are read off the UI goroutine and shown in a
 ## The device as a gift program
 
 Package [`kiosk`](https://pkg.go.dev/github.com/worldiety/gift/kiosk) turns a gift program into the operating
-system of its device, after the settings of iOS and iPadOS. The program is what the device shows; the settings
-are what an operating system would otherwise bring: Wi-Fi, Ethernet with fixed addresses, the display, the
-storage, the date and time, software updates, the startup and a passcode. Everything lives in the one binary.
+system of its device, after iPadOS. The program brings its home screen and its apps; the kiosk brings what an
+operating system would otherwise bring around them, and the settings of the device: Wi-Fi, Ethernet with fixed
+addresses, the display, the storage, the date and time, software updates, the startup and a passcode. Everything
+lives in the one binary.
 
 ```go
 err := kiosk.Run(kiosk.Config{
 	Name: "werkbank", Title: "Werkbank", Version: "1.0.0",
-	App:     workbench,                               // func(ctx *gift.Context, k *kiosk.Kiosk) gift.View
-	Updates: kiosk.Updates{System: true, Release: true},
-	PIN:     "2580",                                  // optional; without it the settings offer to set one
+	Home: home,                                       // func(ctx *gift.Context, k *kiosk.Kiosk) gift.View
+	Apps: []kiosk.App{
+		{Title: "Counter", Icon: outline.ChartMixed, View: counter},
+		{Title: "History", Icon: outline.ClipboardList, View: history},
+	},
+	Status:   status,                                 // the program's items in the status bar
+	Controls: []kiosk.Control{{Title: "Machine", Icon: outline.Pause, On: paused, Action: pause}},
+	Updates:  kiosk.Updates{System: true, Release: true},
+	PIN:      "2580",                                 // optional; without it the settings offer to set one
 })
 ```
 
-`kiosk.Run` opens the window and returns when it closes. A small gear in the top right corner opens the
-settings; `Config.Entry` hides it behind five taps in a corner, or leaves opening them to the program. The
+`kiosk.Run` opens the window and returns when it closes. What it shows is laid out like an iPad:
+
+- **The status bar** at the top: the time and the date on the left, the program's items, Ethernet and Wi-Fi on
+  the right.
+- **Control Center**, pulled down from the status bar or opened with a tap on it: Wi-Fi, Ethernet, the dark
+  appearance, the brightness, Settings, and the program's controls. A name opens its page of the settings. It
+  follows the finger, goes on to whichever end it was thrown towards, and closes when it is pushed back up or
+  its dark surround is tapped.
+- **The home screen**: not a grid of icons, but the program's own view on a wallpaper, `Config.Home`, with
+  whatever it wants to show at a glance. `Config.Wallpaper` replaces the gradient behind it.
+- **The dock** at the bottom: the program's apps and Settings. An app grows out of its icon over the home screen
+  and shrinks back into it when the bar at its bottom is swiped up or tapped. It stays mounted behind the home
+  screen, so it shows what it showed when it is opened again.
+
+`Kiosk.Open`, `Kiosk.Home`, `Kiosk.OpenSettings` and `Kiosk.ShowControlCenter` do the same from the program. The
 [kiosk example](../../examples/example-kiosk/) is this program, with screenshots of both layouts.
 
 ### No install scripts
@@ -300,9 +320,10 @@ changed. The same page switches back to the desktop, at the next start or at onc
 
 ### Two layouts
 
-A screen of 5 inches or less gets the layout of an iPhone: the list of settings, and each page pushed onto it. A
-screen of 7 inches or more gets the layout of an iPad: the list beside the page. The kiosk chooses by the width of
-the window, 680 logical pixels; `Config.SizeClass` fixes it. As the kiosk, the program also chooses the density
+A screen of 5 inches or less gets the layout of an iPhone: a smaller status bar and dock, icons without their
+names, and in the settings the list, with each page pushed onto it. A screen of 7 inches or more gets the layout
+of an iPad, with the list of the settings beside the page. The kiosk chooses by the width of the window, 680
+logical pixels; `Config.SizeClass` fixes it, and `Kiosk.SizeClass` tells a home screen or an app which it is. As the kiosk, the program also chooses the density
 from the physical size of the panel, so the 1280 × 720 pixels of a 5 inch Touch Display 2 are a 640 × 360 screen
 at density 2 and those of the 7 inch one a 1280 × 720 screen at density 1.
 
@@ -325,7 +346,9 @@ by installing a new image.
 
 ### The passcode
 
-A passcode of 4 or 6 digits protects the settings, or only some of their areas (`Config.Protect`). It is either set
+A passcode of 4 or 6 digits protects the settings, or only some of their areas (`Config.Protect`), and with them
+the switches of Control Center that change those areas, and the apps and controls of the program marked
+`Protected`. It is either set
 by the program and cannot be changed, or set on the device in **Passcode**, where it is kept as a PBKDF2 hash.
 After four wrong attempts it waits, as iOS does, a minute and then longer each time, and a restart does not reset
 the count.

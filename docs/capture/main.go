@@ -105,20 +105,24 @@ var exampleShots = []exampleShot{
 	// The document as it starts, set once the library is unpacked and the
 	// fonts are loaded.
 	{Name: "example-typst", Settle: 60},
-	// The settings of a simulated Raspberry Pi opened by the gear, in a
-	// window that has the size of a 7 inch panel, where they open on Wi-Fi
-	// beside the list, and in one of a 5 inch panel upright, where they
-	// open on the list; then the pointer leaves the buttons.
+	// The home screen of a simulated Raspberry Pi, in a window that has the
+	// size of a 7 inch panel, and Control Center pulled down from the status
+	// bar in one of a 5 inch panel upright; then the pointer leaves the
+	// buttons.
 	{Name: "example-kiosk", Args: []string{"-simulate", "-regular"}, Settle: 20, Input: `{"steps":[
 		{"op":"waitFrames","frames":4},
-		{"op":"tap","x":1080,"y":20},
-		{"op":"waitFrames","frames":40},
-		{"op":"pointerMove","x":700,"y":700},
+		{"op":"pointerMove","x":1095,"y":700},
 		{"op":"waitFrames","frames":4}
 	]}`},
 	{Name: "example-kiosk", Prefix: "compact", Args: []string{"-simulate", "-compact", "-width", "360", "-height", "640"}, Settle: 20, Input: `{"steps":[
 		{"op":"waitFrames","frames":4},
-		{"op":"tap","x":340,"y":20},
+		{"op":"pointerDown","x":60,"y":12},
+		{"op":"waitFrames","frames":1},
+		{"op":"pointerMove","x":60,"y":120},
+		{"op":"waitFrames","frames":1},
+		{"op":"pointerMove","x":60,"y":300},
+		{"op":"waitFrames","frames":10},
+		{"op":"pointerUp","x":60,"y":300},
 		{"op":"waitFrames","frames":40},
 		{"op":"pointerMove","x":5,"y":630},
 		{"op":"waitFrames","frames":4}

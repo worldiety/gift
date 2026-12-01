@@ -374,7 +374,7 @@ func (k *Kiosk) zonePage(ctx *gift.Context, n *navigator, _ string) gift.View {
 func (k *Kiosk) displayPage(ctx *gift.Context, n *navigator, _ string) gift.View {
 	disp := use(ctx, k, "display", k.sys.Display)
 	msg := ctx.State("msg", "")
-	appearance := ctx.State("appearance", k.store.appearance())
+	appearance := k.nav.appearance
 	ctx.Read(msg)
 	ctx.Read(appearance)
 	d := disp.val
@@ -386,10 +386,7 @@ func (k *Kiosk) displayPage(ctx *gift.Context, n *navigator, _ string) gift.View
 	}
 	kids = append(kids, section("Appearance", "", ui.Row("").Accessory(
 		ui.SegmentedControl(sel, modes, func(i int) {
-			a := strings.ToLower(modes[i])
-			appearance.Set(a)
-			k.store.setAppearance(a)
-			k.applyAppearance()
+			k.setAppearance(strings.ToLower(modes[i]))
 		}).Flex(1).Key("kiosk.appearance"))))
 	if d.HasBrightness {
 		kids = append(kids, section("Brightness", "", ui.Row("").Accessory(

@@ -4,17 +4,18 @@ weight: 8
 ---
 
 This example is a gift program as the operating system of its device, built on package
-[`kiosk`](https://pkg.go.dev/github.com/worldiety/gift/kiosk): a counter of finished workpieces for a workbench,
-and the settings of the device after those of iOS and iPadOS. The gear in the top right corner of the counter
-opens them: Wi-Fi, Ethernet with fixed addresses, the display, a passcode, General with software updates, storage,
-date and time and the startup, and a page of the program itself, which sets the goal of a shift.
+[`kiosk`](https://pkg.go.dev/github.com/worldiety/gift/kiosk) and laid out like an iPad: a counter of finished
+workpieces for a workbench. Its home screen shows the count of the shift, the shift and the machine on a
+wallpaper; the dock opens the counter, the history of the shifts and the settings of the device; the status bar
+shows the time, the count and the network.
 
-{{< gallery-shot alt="The settings of a simulated Raspberry Pi called Werkbank: on the left a list with the device, Wi-Fi, Ethernet, General, Display, Passcode and Counter, on the right the Wi-Fi page with the joined network Werkstatt and four more networks with their signal strength" >}}
+{{< gallery-shot alt="The home screen of a simulated Raspberry Pi called Werkbank: the status bar with the time, the date, the count 37 of 120, Ethernet and Wi-Fi; a large glass card with the count and its buttons, two smaller cards with the shift and the machine, and at the bottom a glass dock with the icons Counter, History and Settings" >}}
 
-The window above has the size of a 7 inch panel, where the list stands beside the page, as on an iPad. On a
-5 inch panel the settings take the layout of an iPhone: the list, and each page pushed onto it.
+Pulled down from the status bar, or tapped, it opens Control Center over a darkened screen: Wi-Fi, Ethernet, the
+dark appearance, Settings, the brightness, and two controls of the workbench. On a 5 inch panel the frame is
+smaller, the icons of the dock have no names, and the settings take the layout of an iPhone.
 
-{{< gallery-shot prefix="compact" alt="The same settings on a 5 inch panel held upright: the list alone, under a bar with the title Settings and a Done button, each row with a chevron" >}}
+{{< gallery-shot prefix="compact" alt="Control Center on a 5 inch panel held upright: the time, Wi-Fi joined to Werkstatt and Ethernet connected, the dark appearance, Settings, a brightness slider, and the controls Machine and New Shift, over the darkened home screen" >}}
 
 ## Run it
 
@@ -39,16 +40,21 @@ in the directory `werkbank` of the user's configuration directory; **General →
 
 ## What to try
 
-- Tap a network in **Wi-Fi**. *Halle 2* asks for a password, and the simulation takes any of eight characters or
+- Pull the status bar down for Control Center. Switch Wi-Fi off and on, or the dark appearance; tap a name to
+  open its page of the settings. **Machine** pauses the machine on the home screen, **New Shift** starts a new
+  shift, behind the passcode if one is set.
+- Open **Counter** from the dock, count, and swipe the bar at its bottom up: the app goes back into its icon and
+  the home screen shows the new count. Opened again, it is as it was.
+- Open **Settings** from the dock and tap a network in **Wi-Fi**. *Halle 2* asks for a password, and the simulation takes any of eight characters or
   more; *Gast* is open, and *Lager* is known and joins without one.
 - Open the interface in **Ethernet** and set its IPv4 address to *Manual*, with an address, a subnet mask and a
   router, as in the network of a building's automation. *Apply* asks whether to keep the settings, and they come
   back by themselves after a minute unless you do.
 - **General → Software Update** lists the packages of a simulated upgrade and installs them with their progress.
 - **General → Startup** switches what the device starts into, the kiosk or the desktop.
-- Set a passcode in **Passcode** and choose what it protects. *Werkbank* is the page of the program, **Counter**,
-  whose stepper sets the goal the counter shows. Four wrong attempts make it wait a minute.
-- **Display** switches between the light and the dark appearance.
+- Set a passcode in **Passcode** and choose what it protects. **Counter** is the page of the program, whose
+  stepper sets the goal of a shift. Four wrong attempts make it wait a minute.
+- **Display** switches between the light and the dark appearance, as Control Center does.
 
 ## Code
 

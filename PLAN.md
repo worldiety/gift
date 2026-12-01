@@ -3872,6 +3872,52 @@ und zurueck zum Desktop fuehrt kein Weg. Recherche unter
   nach Leerlauf, Ubuntu Server ohne NetworkManager, Anzeige in der Doku mit
   Screenshots.
 
+### Stand (01.12.2026): der Rahmen nach iPadOS
+
+Anlass: eventprint soll auf den Kiosk von gift umziehen, aber der Rahmen
+(die Anwendung bildschirmfuellend, ein Zahnrad oder fuenf Tipps in einer
+Ecke, die Einstellungen als Overlay mit "Done") war zu wenig. Jetzt ist er
+wie iPadOS:
+
+- Statusleiste oben: Uhrzeit und Datum links, rechts die Eintraege des
+  Programms (`Config.Status`), Ethernet und WLAN. Ein `ticker` weckt sie zur
+  naechsten vollen Minute; mit jeder Minute liest sie die Schnittstellen neu.
+- Kontrollzentrum (`pull`), von der Statusleiste heruntergezogen oder mit
+  einem Tipp geoeffnet: geschlossen ist der Knoten nur der Streifen der
+  Statusleiste, damit er nichts darunter abfaengt; gezogen, offen oder in
+  Bewegung das ganze Fenster mit abgedunkeltem Grund. Das Panel folgt dem
+  Finger (unten mit Gummiband), beim Loslassen entscheidet die Wurfrichtung
+  (1,2 Hoehen/s) oder die halbe Strecke; ein Finger, der vor dem Loslassen
+  80 ms stand, wirft nichts. Inhalt: WLAN (schaltet), Ethernet, Dunkelmodus,
+  Einstellungen, Helligkeit, die `Config.Controls` des Programms; die Namen
+  oeffnen ihre Seite der Einstellungen. Schalter pruefen die PIN ihres
+  Bereichs (`unlockThen`).
+- Home: keine Symbolgitter, sondern `Config.Home` auf einem Hintergrund
+  (`Config.Wallpaper`, sonst ein Verlauf nach dem Theme in Kraft).
+- Dock aus Glas unten mit `Config.Apps` und Einstellungen; im kompakten
+  Layout kleiner und ohne Namen. Eine App waechst aus ihrem Symbol (Skalierung
+  in den Proportionen des Fensters, die Farbe des Symbols blendet aus) und
+  schrumpft beim Wischen oder Tippen auf den Home-Balken dorthin zurueck;
+  danach bleibt sie versteckt montiert (`Element.Hidden`) und zeigt beim
+  naechsten Oeffnen, was sie zeigte. Einstellungen sind eine dieser Apps, ohne
+  "Done".
+- API: `Config.Home/Apps/Wallpaper/Status/Controls`, `App`, `StatusItem`,
+  `Control`, `Kiosk.Open/Home/OpenSettings/CloseSettings/ShowControlCenter/
+  SizeClass`. Entfallen: `Config.App`, `Config.Entry` mit Zahnrad und
+  Fuenf-Tipp-Ecke.
+- Befund unterwegs: `PaintContext.PushClip` nimmt Geraetepixel; der Zoom
+  hatte das Rechteck in logischen Pixeln geschnitten, was bei Dichte 2 nur ein
+  Viertel der App zeigte. Test mit Dichte 2 haelt es fest.
+- Geprueft: Tests ohne Fenster (Dock oeffnet Einstellungen, Home-Balken
+  schliesst, Herunterziehen und WLAN schalten, zu kurzes Ziehen federt zurueck
+  und ein Wurf oeffnet, Name oeffnet Ethernet, App behaelt ihren Zustand, PIN
+  vor dem WLAN-Schalter, Zoom bei Dichte 2), Fenster auf dem Mac ueber
+  giftauto in beiden Groessenklassen, hell und dunkel.
+- Offen: ein interaktiver Home-Balken (die App folgt dem Finger), ein
+  gefuehrter Zugriff fuer den Gastbetrieb von eventprint (eine App ohne Dock
+  und Kontrollzentrum, Ausstieg nur mit PIN), deutsche Texte des Rahmens, der
+  Pi selbst.
+
 ## 43. Native Benachrichtigungen
 
 Anlass (01.11.2026): Benachrichtigungen ausserhalb des Programmfensters, wie

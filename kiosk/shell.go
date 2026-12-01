@@ -23,76 +23,103 @@ var (
 	tintTeal   = ui.RGB(0x30, 0xB0, 0xC7)
 )
 
-// View is the kiosk: the program, and over it the settings while they are
-// open. It is the root view of the window, with the on-screen keyboard.
+// View is the kiosk: the wallpaper, the home screen and the dock, the apps
+// over them, the status bar on top, Control Center pulled down from it, and
+// the PIN over everything when it is asked for. It is the root view of the
+// window, with the on-screen keyboard.
 func (k *Kiosk) View(ctx *gift.Context) gift.View {
-	open := ctx.State("kiosk.open", false)
-	path := ctx.State("kiosk.path", "")
-	unlocked := ctx.State("kiosk.unlocked", false)
-	asking := ctx.State("kiosk.asking", "")
+	f := k.nav
+	if f == nil {
+		f = &frame{}
+		k.nav = f
+	}
+	f.front = ctx.State("kiosk.front", -1)
+	f.closing = ctx.State("kiosk.closing", -1)
+	f.launched = ctx.State("kiosk.launched", uint64(0))
+	f.center = ctx.State("kiosk.center", ccRequest{})
+	f.ccShown = ctx.State("kiosk.ccShown", false)
+	f.path = ctx.State("kiosk.path", "")
+	f.unlocked = ctx.State("kiosk.unlocked", false)
+	f.asking = ctx.State("kiosk.asking", "")
+	f.appearance = ctx.State("kiosk.appearance", k.store.appearance())
+	f.tick = ctx.State("kiosk.tick", 0)
 	class := ctx.State("kiosk.class", Regular)
-	ctx.Read(open)
-	ctx.Read(path)
-	ctx.Read(unlocked)
-	ctx.Read(asking)
+	f.class = class
+	front := ctx.Read(f.front)
+	closing := ctx.Read(f.closing)
+	launched := ctx.Read(f.launched)
+	center := ctx.Read(f.center)
+	ctx.Read(f.ccShown)
+	asking := ctx.Read(f.asking)
+	ctx.Read(f.appearance)
 	ctx.Read(class)
-	k.open, k.path = open, path
+	if f.navi == nil {
+		f.navi = &navigator{k: k}
+	}
+	f.navi.path, f.navi.unlocked, f.navi.asking = f.path, f.unlocked, f.asking
 
-	nav := &navigator{k: k, path: path, unlocked: unlocked, asking: asking}
-	k.toggle = func(on bool) {
-		if !on {
-			open.Set(false)
-			path.Set("")
-			unlocked.Set(false)
-			asking.Set("")
-			return
-		}
-		if k.guarded(AreaSettings) && !unlocked.Get() {
-			asking.Set(openSettings)
-			return
-		}
-		open.Set(true)
+	sc := k.cfg.SizeClass
+	if sc == Automatic {
+		sc = class.Get()
 	}
-	nav.opened = func() { open.Set(true) }
+	m := metricsOf(sc)
 
-	kids := []gift.View{fill{gift.Component("kiosk.app", func(ctx *gift.Context) gift.View { return k.cfg.App(ctx, k) })}}
-	switch k.cfg.Entry {
-	case EntryButton:
-		kids = append(kids, fill{ui.ZStack(
-			ui.Button(ui.Icon(outline.Cog).Size(20).Foreground(ui.ColorSecondaryLabel), k.OpenSettings).
-				Background(ui.ColorClear).Border(ui.Border{}).Padding(10).Label("Settings").Key("kiosk.entry"),
-		).Align(geom.TopTrailing)})
-	case EntryCorner:
-		kids = append(kids, fill{ui.ZStack(tapGate{onOpen: k.OpenSettings}).Align(geom.TopLeading)})
+	kids := []gift.View{
+		fill{gift.Component("kiosk.wallpaper", k.wallpaper)},
+		fill{ui.VStack(
+			ui.Box().Frame(1, m.status),
+			fill{gift.Component("kiosk.home", k.home)},
+			gift.Component("kiosk.dock", func(ctx *gift.Context) gift.View { return k.dock(ctx, m) }),
+		).Gap(0).Align(geom.Center).PaddingInsets(geom.Insets{Bottom: m.dockBottom})},
 	}
-	if open.Get() {
-		sc := k.cfg.SizeClass
-		if sc == Automatic {
-			sc = class.Get()
+	// The apps opened since the start stay mounted behind the one in front,
+	// hidden, so that each shows what it showed when it is opened again.
+	for i := 0; i <= k.settingsApp(); i++ {
+		if launched&(1<<uint(i)) == 0 {
+			continue
 		}
-		kids = append(kids, fill{gift.Component("kiosk.settings", func(ctx *gift.Context) gift.View {
-			return k.settings(ctx, nav, sc)
-		})})
+		kids = append(kids, fill{k.appLayer(i, i == front, i == front || i == closing, m)})
 	}
-	if a := asking.Get(); a != "" {
+	kids = append(kids,
+		fill{ui.VStack(gift.Component("kiosk.status", func(ctx *gift.Context) gift.View {
+			return k.statusBar(ctx, m, front >= 0)
+		}), ui.Spacer()).Gap(0)},
+	)
+	if front >= 0 {
+		kids = append(kids, fill{ui.ZStack(homeBar{k: k, m: m}).Align(geom.Bottom)})
+	}
+	// Control Center is laid over all but the PIN; closed, it is the strip of
+	// the status bar that pulls it down.
+	kids = append(kids, pull{k: k, req: center, strip: m.status, m: m})
+	if asking != "" {
 		kids = append(kids, fill{gift.Component("kiosk.pin", func(ctx *gift.Context) gift.View {
 			return k.pinPrompt(ctx, func(ok bool) {
-				asking.Set("")
+				f.asking.Set("")
 				if !ok {
+					f.then = nil
 					return
 				}
-				unlocked.Set(true)
-				if a == openSettings {
-					open.Set(true)
-				} else {
-					path.Set(a)
+				f.unlocked.Set(true)
+				switch asking {
+				case openSettings:
+					k.front(k.settingsApp())
+				case unlockThen:
+					if fn := f.then; fn != nil {
+						f.then = nil
+						fn()
+					}
+				default:
+					f.path.Set(asking)
 				}
 			})
 		})})
 	}
-	body := sizer{class: class.Get(), set: class.Set, child: ui.ZStack(kids...)}
+	body := sizer{class: class.Get(), set: class.Set, child: ui.ZStack(kids...).Align(geom.TopLeading)}
 	return ui.Window(body, ui.OnScreenKeyboard()).Align(geom.Bottom)
 }
+
+// unlockThen is what the PIN prompt asks for when it guards [frame.then].
+const unlockThen = "\x00then"
 
 // openSettings is what the PIN prompt asks for when it guards the settings
 // as a whole rather than a page.
@@ -118,7 +145,6 @@ type navigator struct {
 	path     *gift.State[string]
 	unlocked *gift.State[bool]
 	asking   *gift.State[string]
-	opened   func()
 }
 
 func (n *navigator) segments() []string {
@@ -155,8 +181,6 @@ func (n *navigator) pop() {
 	n.path.Set(strings.Join(segs[:len(segs)-1], "/"))
 }
 
-func (n *navigator) close() { n.k.CloseSettings() }
-
 // page is one page of the settings.
 type page struct {
 	title string
@@ -180,9 +204,6 @@ func (k *Kiosk) settings(ctx *gift.Context, n *navigator, sc SizeClass) gift.Vie
 			return p.view(ctx, n, param)
 		})).Key(key + ":" + param)
 	}
-	done := ui.Button(ui.Text("Done").FontSize(17).Foreground(ui.ColorAccent), n.close).
-		Background(ui.ColorClear).Border(ui.Border{}).PaddingInsets(geom.Insets{Left: 12, Right: 16, Top: 12, Bottom: 12}).
-		Key("kiosk.done")
 	if sc == Compact {
 		screens := []ui.ScreenSpec{ui.Screen("Settings", gift.Component("kiosk.list", func(ctx *gift.Context) gift.View {
 			return k.list(ctx, n, "")
@@ -190,13 +211,8 @@ func (k *Kiosk) settings(ctx *gift.Context, n *navigator, sc SizeClass) gift.Vie
 		for _, s := range segs {
 			screens = append(screens, screen(s))
 		}
-		// Done leaves the settings from the list; a page below it has the
-		// back button there, and the bar has no room for both.
-		kids := []gift.View{fill{ui.NavigationStack(n.pop, screens...).BackIcon(outline.AngleLeft)}}
-		if len(segs) == 0 {
-			kids = append(kids, fill{ui.ZStack(done).Align(geom.TopTrailing)})
-		}
-		return ui.ZStack(kids...).Background(ui.ColorBackground)
+		// The home bar leaves the settings, as it leaves every app.
+		return ui.ZStack(fill{ui.NavigationStack(n.pop, screens...).BackIcon(outline.AngleLeft)}).Background(ui.ColorBackground)
 	}
 	// Regular: the list beside the page, as on an iPad. The list selects the
 	// first segment; the page stacks what was opened below it.
@@ -212,8 +228,7 @@ func (k *Kiosk) settings(ctx *gift.Context, n *navigator, sc SizeClass) gift.Vie
 		screens = append(screens, screen(s))
 	}
 	sidebar := ui.VStack(
-		ui.HStack(ui.Text("Settings").FontSize(28).Font(bold()), ui.Spacer(), done).
-			Align(geom.Center).PaddingInsets(geom.Insets{Left: 20, Top: 8}),
+		ui.Text("Settings").FontSize(28).Font(bold()).PaddingInsets(geom.Insets{Left: 20, Top: 8, Bottom: 8}),
 		gift.Component("kiosk.list", func(ctx *gift.Context) gift.View { return k.list(ctx, n, segs[0]) }),
 	).Gap(0).Frame(320, geom.Unbounded()).Background(ui.ColorBackground)
 	return ui.HStack(
@@ -457,43 +472,6 @@ func (n *sizerNode) HandleEvent(_ *gift.EventContext, e gift.Event) bool {
 		return true
 	}
 	return false
-}
-
-// tapGate is the corner that opens the settings after five taps within two
-// seconds.
-type tapGate struct{ onOpen func() }
-
-var tapGateType = gift.RegisterType("kiosk.tapGate")
-
-func (tapGate) ViewType() gift.TypeID { return tapGateType }
-
-func (t tapGate) Build(*gift.BuildContext) gift.Element {
-	n := &tapGateNode{t: t}
-	return gift.Element{Layouter: n, Interactor: n, Key: "kiosk.corner"}
-}
-
-type tapGateNode struct {
-	t    tapGate
-	taps []time.Duration
-}
-
-func (n *tapGateNode) Layout(_ *gift.LayoutContext, c geom.Constraints) geom.Size {
-	return c.Constrain(geom.Sz(64, 64))
-}
-
-func (n *tapGateNode) HandleEvent(_ *gift.EventContext, e gift.Event) bool {
-	if e.Kind != gift.EventPointerDown {
-		return e.Kind == gift.EventPointerUp
-	}
-	n.taps = append(n.taps, e.Time)
-	for len(n.taps) > 0 && e.Time-n.taps[0] > 2*time.Second {
-		n.taps = n.taps[1:]
-	}
-	if len(n.taps) >= 5 {
-		n.taps = nil
-		n.t.onOpen()
-	}
-	return true
 }
 
 // background runs fn on a goroutine with a deadline.

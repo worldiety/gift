@@ -2,6 +2,7 @@ package kiosk_test
 
 import (
 	"context"
+	"fmt"
 	"net/netip"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/worldiety/gift/gifttest"
 	"github.com/worldiety/gift/kiosk"
 	"github.com/worldiety/gift/kiosk/system"
+	"github.com/worldiety/gift/render"
 	"github.com/worldiety/gift/ui"
 )
 
@@ -28,7 +30,7 @@ func newKiosk(t *testing.T, size geom.Size, edit func(*kiosk.Config)) *fixture {
 	cfg := kiosk.Config{
 		Name: "werkbank", Title: "Werkbank", Version: "1.0.0", System: sys, DataDir: t.TempDir(),
 		Updates: kiosk.Updates{System: true},
-		App: func(ctx *gift.Context, k *kiosk.Kiosk) gift.View {
+		Home: func(ctx *gift.Context, k *kiosk.Kiosk) gift.View {
 			return ui.Text("the program").Key("program")
 		},
 	}
@@ -39,7 +41,7 @@ func newKiosk(t *testing.T, size geom.Size, edit func(*kiosk.Config)) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := gifttest.New(t, gifttest.Options{Root: k.View, Size: size,
+	h := gifttest.New(t, gifttest.Options{Root: k.View, Size: size, Density: testDensity,
 		Font: ui.MustFont(ui.FontQuery{Family: inter.Family}), Theme: ui.LightTheme()})
 	k.Attach(h.App())
 	return &fixture{h: h, k: k, sys: sys}
@@ -70,24 +72,33 @@ func (f *fixture) tap(t *testing.T, key string) {
 	f.h.AdvanceTicks(2, gifttest.FrameInterval)
 }
 
-func TestTheGearOpensTheSettingsBesideTheListAndDoneCloses(t *testing.T) {
+// settle runs the frames of a movement of the frame: an app growing out of
+// the dock or Control Center coming down.
+func (f *fixture) settle() { f.h.AdvanceTicks(30, gifttest.FrameInterval) }
+
+func TestTheDockOpensTheSettingsBesideTheListAndTheHomeBarCloses(t *testing.T) {
 	f := newKiosk(t, geom.Sz(1100, 720), nil)
 	f.h.AssertExists(gifttest.ByKey("program"))
-	f.tap(t, "kiosk.entry")
+	f.tap(t, "kiosk.dock.settings")
 	for _, k := range []string{"kiosk.device", "kiosk.row.wifi", "kiosk.row.ethernet", "kiosk.row.general", "kiosk.row.passcode"} {
 		f.until(t, k, f.shows(k))
 	}
 	// The regular layout shows the first page beside the list: Wi-Fi with
 	// the network the device is joined to.
 	f.until(t, "the current network", f.shows("kiosk.wifi.current"))
-	f.tap(t, "kiosk.done")
-	f.h.AssertNone(gifttest.ByKey("kiosk.row.wifi"))
+	f.settle()
+	f.tap(t, "kiosk.homebar")
+	f.settle()
+	if f.h.Find(gifttest.ByKey("kiosk.row.wifi")).IsVisible() {
+		t.Fatal("the settings are still in sight")
+	}
+	f.h.AssertNone(gifttest.ByKey("kiosk.homebar"))
 	f.h.AssertExists(gifttest.ByKey("program"))
 }
 
 func TestACompactWindowPushesThePagesOfTheList(t *testing.T) {
 	f := newKiosk(t, geom.Sz(390, 700), nil)
-	f.tap(t, "kiosk.entry")
+	f.tap(t, "kiosk.dock.settings")
 	f.tap(t, "kiosk.row.general")
 	f.tap(t, "kiosk.row.about")
 	f.until(t, "the name of the device", func() bool {
@@ -102,7 +113,7 @@ func TestACompactWindowPushesThePagesOfTheList(t *testing.T) {
 
 func TestASecuredNetworkAsksForItsPasswordAgainWhenItIsWrong(t *testing.T) {
 	f := newKiosk(t, geom.Sz(1100, 720), nil)
-	f.tap(t, "kiosk.entry")
+	f.tap(t, "kiosk.dock.settings")
 	f.tap(t, "kiosk.wifi.Halle 2")
 	f.until(t, "the password field", f.shows("kiosk.wifi.password"))
 	f.h.Find(gifttest.ByKey("kiosk.wifi.password")).Focus()
@@ -120,7 +131,7 @@ func TestASecuredNetworkAsksForItsPasswordAgainWhenItIsWrong(t *testing.T) {
 
 func TestAFixedAddressIsAppliedAndKeptOnlyWhenConfirmed(t *testing.T) {
 	f := newKiosk(t, geom.Sz(1100, 720), nil)
-	f.tap(t, "kiosk.entry")
+	f.tap(t, "kiosk.dock.settings")
 	f.tap(t, "kiosk.row.ethernet")
 	f.tap(t, "kiosk.eth.eth0")
 	f.until(t, "the address field", f.shows("kiosk.ip.ipaddress"))
@@ -146,7 +157,7 @@ func TestAFixedAddressIsAppliedAndKeptOnlyWhenConfirmed(t *testing.T) {
 
 func TestThePasscodeGuardsTheSettings(t *testing.T) {
 	f := newKiosk(t, geom.Sz(1100, 720), func(c *kiosk.Config) { c.PIN = "1357" })
-	f.tap(t, "kiosk.entry")
+	f.tap(t, "kiosk.dock.settings")
 	f.until(t, "the passcode", f.shows("kiosk.pin"))
 	for _, d := range "2468" {
 		f.tap(t, "kiosk.pin."+string(d))
@@ -163,11 +174,139 @@ func TestThePasscodeGuardsTheSettings(t *testing.T) {
 
 func TestSystemUpdatesAreListedAndInstalled(t *testing.T) {
 	f := newKiosk(t, geom.Sz(1100, 720), nil)
-	f.tap(t, "kiosk.entry")
+	f.tap(t, "kiosk.dock.settings")
 	f.tap(t, "kiosk.row.general")
 	f.tap(t, "kiosk.row.updates")
 	f.tap(t, "kiosk.action.Check for Updates")
 	f.until(t, "the packages", f.shows("kiosk.pkg.libc6"))
 	f.tap(t, "kiosk.action.Install 5 Updates")
 	f.until(t, "the updates installed", func() bool { return f.h.Exists(gifttest.ByText("The updates are installed.")) })
+}
+
+// pullDown drags a finger from the status bar down to y, where it rests a
+// moment before it lifts, so that it throws nothing.
+func (f *fixture) pullDown(y float32) {
+	f.h.FingerDown(1, geom.Pt(300, 12))
+	for p := float32(30); p <= y; p += 30 {
+		f.h.FingerMove(1, geom.Pt(300, p))
+		f.h.AdvanceTicks(1, gifttest.FrameInterval)
+	}
+	f.h.AdvanceTicks(8, gifttest.FrameInterval)
+	f.h.FingerUp(1, geom.Pt(300, y))
+	f.settle()
+}
+
+func TestControlCenterIsPulledDownFromTheClockAndSwitchesWifi(t *testing.T) {
+	f := newKiosk(t, geom.Sz(1100, 720), nil)
+	f.h.AssertNone(gifttest.ByKey("kiosk.cc"))
+	f.pullDown(420)
+	f.until(t, "Control Center", f.shows("kiosk.cc.wifi"))
+	f.tap(t, "kiosk.cc.wifi")
+	f.until(t, "Wi-Fi switched off", func() bool {
+		ifs, _ := f.sys.Interfaces(context.Background())
+		return !ifs[1].Enabled
+	})
+	// A tap on the scrim below the panel closes it.
+	f.h.TapAt(geom.Pt(550, 700))
+	f.settle()
+	f.h.AssertNone(gifttest.ByKey("kiosk.cc"))
+	f.h.AssertExists(gifttest.ByKey("program"))
+}
+
+func TestAPullTooShortSpringsBackAndAFlickOpens(t *testing.T) {
+	f := newKiosk(t, geom.Sz(1100, 720), nil)
+	f.pullDown(60)
+	f.h.AssertNone(gifttest.ByKey("kiosk.cc"))
+	// The same way down, thrown, goes on to the end.
+	f.h.FingerDown(1, geom.Pt(300, 12))
+	for _, y := range []float32{30, 60} {
+		f.h.FingerMove(1, geom.Pt(300, y))
+		f.h.AdvanceTicks(1, gifttest.FrameInterval)
+	}
+	f.h.FingerUp(1, geom.Pt(300, 60))
+	f.settle()
+	f.h.AssertExists(gifttest.ByKey("kiosk.cc.wifi"))
+}
+
+func TestControlCenterOpensTheSettingsAtTheirPage(t *testing.T) {
+	f := newKiosk(t, geom.Sz(1100, 720), nil)
+	f.h.TapAt(geom.Pt(40, 12)) // a tap on the clock opens it too
+	f.settle()
+	f.tap(t, "kiosk.cc.ethernet.name")
+	f.settle()
+	f.until(t, "the page of Ethernet", f.shows("kiosk.eth.eth0"))
+	f.h.AssertNone(gifttest.ByKey("kiosk.cc"))
+}
+
+func TestAnAppOpensFromTheDockAndKeepsWhatItShowed(t *testing.T) {
+	f := newKiosk(t, geom.Sz(1100, 720), func(c *kiosk.Config) {
+		c.Apps = []kiosk.App{{Title: "Counter", View: func(ctx *gift.Context, k *kiosk.Kiosk) gift.View {
+			n := ctx.State("n", 0)
+			ctx.Read(n)
+			return ui.Button(ui.Text(fmt.Sprint(n.Get())), func() { n.Set(n.Get() + 1) }).Key("app.button")
+		}}}
+	})
+	f.tap(t, "kiosk.dock.0")
+	f.settle()
+	f.tap(t, "app.button")
+	f.tap(t, "app.button")
+	f.tap(t, "kiosk.homebar")
+	f.settle()
+	if f.h.Find(gifttest.ByKey("app.button")).IsVisible() {
+		t.Fatal("the app is still in sight")
+	}
+	f.tap(t, "kiosk.dock.0")
+	f.settle()
+	if !f.h.Exists(gifttest.ByText("2")) {
+		t.Fatalf("the app does not show its count after it was opened again:\n%s", f.h.Dump())
+	}
+}
+
+func TestThePasscodeGuardsTheSwitchesOfControlCenter(t *testing.T) {
+	f := newKiosk(t, geom.Sz(1100, 720), func(c *kiosk.Config) { c.PIN = "1357"; c.Protect = kiosk.AreaNetwork })
+	f.pullDown(420)
+	f.tap(t, "kiosk.cc.wifi")
+	f.until(t, "the passcode", f.shows("kiosk.pin"))
+	for _, d := range "1357" {
+		f.tap(t, "kiosk.pin."+string(d))
+	}
+	f.until(t, "Wi-Fi switched off", func() bool {
+		ifs, _ := f.sys.Interfaces(context.Background())
+		return !ifs[1].Enabled
+	})
+}
+
+// testDensity is the density of the windows of the tests.
+var testDensity = 1.0
+
+// An app growing out of the dock is drawn whole on a screen of density 2:
+// its clip is in device pixels, as large as the picture of the app.
+func TestAnAppGrowsWholeAtDensityTwo(t *testing.T) {
+	testDensity = 2
+	defer func() { testDensity = 1 }()
+	f := newKiosk(t, geom.Sz(1280, 800), func(c *kiosk.Config) {
+		c.Apps = []kiosk.App{{Title: "Counter", View: func(ctx *gift.Context, k *kiosk.Kiosk) gift.View {
+			return ui.Text("the app").Key("app")
+		}}}
+	})
+	f.settle()
+	f.h.Find(gifttest.ByKey("kiosk.dock.0")).Click()
+	f.h.AdvanceTicks(6, gifttest.FrameInterval)
+	l := f.h.List()
+	found := false
+	for _, op := range f.h.Ops() {
+		// The background of the app: a whole window, moved and scaled.
+		if op.Kind != render.OpFillRect || op.Xform == 0 || op.Bounds.Width() < 1200 {
+			continue
+		}
+		found = true
+		pic := l.Xform(op.Xform).TransformRect(op.Bounds)
+		clip := l.Clip(op.Clip)
+		if pic.Width() < 400 || clip.Width() < pic.Width()-2 || clip.Height() < pic.Height()-2 {
+			t.Fatalf("the picture of the app %v is cut to %v", pic, clip)
+		}
+	}
+	if !found {
+		t.Fatal("no app is growing")
+	}
 }
