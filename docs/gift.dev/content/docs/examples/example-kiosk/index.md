@@ -25,6 +25,7 @@ From a checkout of the [repository](https://github.com/worldiety/gift):
 go run ./cmd/example-kiosk -simulate                                 # a simulated Raspberry Pi, on any machine
 go run ./cmd/example-kiosk -simulate -compact -width 360 -height 640 # as on a 5 inch panel, upright
 go run ./cmd/example-kiosk -simulate -pin 2580                       # with a passcode set by the program
+go run ./cmd/example-kiosk -simulate -lang de                        # in German
 go run ./cmd/example-kiosk                                           # the system it runs on
 ```
 
@@ -43,8 +44,10 @@ in the directory `werkbank` of the user's configuration directory; **General →
 - Pull the status bar down for Control Center. Switch Wi-Fi off and on, or the dark appearance; tap a name to
   open its page of the settings. **Machine** pauses the machine on the home screen, **New Shift** starts a new
   shift, behind the passcode if one is set.
-- Open **Counter** from the dock, count, and swipe the bar at its bottom up: the app goes back into its icon and
-  the home screen shows the new count. Opened again, it is as it was.
+- Open **Counter** from the dock, count, and swipe the bar at its bottom up: the app shrinks with the finger and
+  goes back into its icon, and the home screen shows the new count. Opened again, it is as it was.
+- **Shop Floor** in Control Center shows the count large and dark for the shop floor, in guided access: nothing
+  else can be reached until five taps in the top left corner, and the passcode if one is set, end it.
 - Open **Settings** from the dock and tap a network in **Wi-Fi**. *Halle 2* asks for a password, and the simulation takes any of eight characters or
   more; *Gast* is open, and *Lager* is known and joins without one.
 - Open the interface in **Ethernet** and set its IPv4 address to *Manual*, with an address, a subnet mask and a

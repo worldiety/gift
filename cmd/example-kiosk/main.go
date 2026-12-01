@@ -25,6 +25,8 @@ import (
 	"path/filepath"
 	"time"
 
+	"golang.org/x/text/language"
+
 	"github.com/worldiety/gift"
 	"github.com/worldiety/gift/font/inter"
 	"github.com/worldiety/gift/geom"
@@ -42,6 +44,7 @@ func main() {
 	pin := flag.String("pin", "", "a passcode set by the program, which protects the settings")
 	width := flag.Int("width", 0, "width of the window on a desktop, 1100 if 0")
 	height := flag.Int("height", 0, "height of the window on a desktop, 720 if 0")
+	lang := flag.String("lang", "", "the language of the kiosk, en or de; empty for that of the system")
 	flag.Parse()
 
 	if err := example.LoadFont(); err != nil {
@@ -55,16 +58,22 @@ func main() {
 		Apps: []kiosk.App{
 			{Title: "Counter", Icon: outline.ChartMixed, Tint: ui.RGB(0xFF, 0x9F, 0x0A), View: w.counter},
 			{Title: "History", Icon: outline.ClipboardList, Tint: ui.RGB(0x30, 0xD1, 0x58), View: w.history},
+			// The display of the shop floor, not in the dock: Control Center
+			// starts it in guided access.
+			{Title: "Shop Floor", Hidden: true, Dark: true, View: w.floor},
 		},
 		Status: w.status,
 		Controls: []kiosk.Control{
 			{Title: "Machine", Icon: outline.Pause, Tint: ui.RGB(0xFF, 0x9F, 0x0A),
 				On: func() bool { return w.paused != nil && w.paused.Get() }, Action: w.togglePause},
 			{Title: "New Shift", Icon: outline.Refresh, Protected: true, Action: w.newShift},
+			{Title: "Shop Floor", Icon: outline.Users, Tint: ui.RGB(0x5E, 0x5C, 0xE6), Protected: true,
+				Action: func(k *kiosk.Kiosk) { k.StartGuidedAccess(2, kiosk.GuidedAccess{StatusBar: true}) }},
 		},
 		Updates: kiosk.Updates{System: true, Release: true},
 		PIN:     *pin,
 		Width:   *width, Height: *height,
+		Language: language.Make(*lang),
 		Pages: []kiosk.Page{{
 			Title: "Counter", Icon: outline.ChartMixed, Protected: true,
 			View: w.settings,
@@ -216,6 +225,20 @@ func (w *workbench) status(ctx *gift.Context, k *kiosk.Kiosk) []kiosk.StatusItem
 }
 
 func (w *workbench) togglePause(k *kiosk.Kiosk) { w.paused.Set(!w.paused.Get()) }
+
+// floor is the count on the display of the shop floor, large and dark, in
+// guided access: five taps in the top left corner and the passcode end it.
+func (w *workbench) floor(ctx *gift.Context, k *kiosk.Kiosk) gift.View {
+	count := ctx.Read(w.count)
+	frac := float64(count) / float64(w.goal)
+	white, grey := ui.RGB(255, 255, 255), ui.RGB(0x9A, 0x9A, 0xA4)
+	return ui.ZStack(ui.VStack(
+		ui.Text("EARLY SHIFT").FontSize(18).Font(bold()).Foreground(grey),
+		ui.Text(fmt.Sprint(count)).FontSize(200).Font(bold()).Foreground(white).Key("floor.count"),
+		ui.Text(fmt.Sprintf("of %d workpieces", w.goal)).FontSize(28).Foreground(grey),
+		ui.ProgressBar(min(frac, 1)).Frame(480, geom.Unbounded()),
+	).Gap(10).Align(geom.Center)).Align(geom.Center).Background(ui.RGB(0x10, 0x12, 0x18))
+}
 
 func (w *workbench) newShift(k *kiosk.Kiosk) {
 	w.shifts = append([]shift{{"Today", "Early Shift", w.count.Get()}}, w.shifts...)

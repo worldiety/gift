@@ -1,9 +1,9 @@
 package kiosk
 
 import (
-	"fmt"
-	"strings"
 	"time"
+
+	"github.com/worldiety/i18n"
 
 	"github.com/worldiety/gift"
 	"github.com/worldiety/gift/geom"
@@ -19,7 +19,7 @@ func (k *Kiosk) pinPrompt(ctx *gift.Context, done func(ok bool)) gift.View {
 	ctx.Read(message)
 	digits := k.store.digits(k.cfg.PIN)
 	if wait := k.store.waiting(time.Now()); wait > 0 && message.Get() == "" {
-		message.Set(lockedFor(wait))
+		message.Set(k.lockedFor(wait))
 	}
 	type_ := func(r rune) {
 		if k.store.waiting(time.Now()) > 0 || len(entered.Get()) >= digits {
@@ -41,14 +41,14 @@ func (k *Kiosk) pinPrompt(ctx *gift.Context, done func(ok bool)) gift.View {
 					message.Set("")
 					done(true)
 				case v.wait > 0:
-					message.Set(lockedFor(v.wait))
+					message.Set(k.lockedFor(v.wait))
 				default:
-					message.Set(fmt.Sprintf("Wrong passcode. %d failed attempts.", v.failed))
+					message.Set(k.trn(txtWrongPIN, v.failed))
 				}
 			})
 		}()
 	}
-	return pinScreen("Enter Passcode", message.Get(), digits, len(entered.Get()), type_,
+	return k.pinScreen(k.tr(txtEnterPIN), message.Get(), digits, len(entered.Get()), type_,
 		func() { entered.Set(dropLast(entered.Get())) }, func() { done(false) })
 }
 
@@ -67,9 +67,9 @@ func (k *Kiosk) pinSetup(ctx *gift.Context, done func(pin string)) gift.View {
 	if six.Get() {
 		digits = 6
 	}
-	title := "Enter a New Passcode"
+	title := k.tr(txtNewPIN)
 	if first.Get() != "" {
-		title = "Verify the New Passcode"
+		title = k.tr(txtVerifyPIN)
 	}
 	type_ := func(r rune) {
 		s := entered.Get() + string(r)
@@ -84,7 +84,7 @@ func (k *Kiosk) pinSetup(ctx *gift.Context, done func(pin string)) gift.View {
 		switch {
 		case first.Get() == "":
 			if err := checkPIN(s); err != nil {
-				message.Set(err.Error())
+				message.Set(k.errText(err))
 				return
 			}
 			first.Set(s)
@@ -93,17 +93,17 @@ func (k *Kiosk) pinSetup(ctx *gift.Context, done func(pin string)) gift.View {
 			done(s)
 		default:
 			first.Set("")
-			message.Set("The passcodes did not match. Try again.")
+			message.Set(k.tr(txtPINMismatch))
 		}
 	}
-	options := ui.Button(ui.Text(fmt.Sprintf("Use a %d-Digit Passcode", 10-digits)).FontSize(15).Foreground(ui.ColorAccent),
+	options := ui.Button(ui.Text(k.trv(txtUseDigits, i18n.Int("n", 10-digits))).FontSize(15).Foreground(ui.ColorAccent),
 		func() {
 			six.Set(!six.Get())
 			entered.Set("")
 			first.Set("")
 		}).Background(ui.ColorClear).Border(ui.Border{}).Key("kiosk.pin.options")
 	return ui.ZStack(
-		fill{pinScreen(title, message.Get(), digits, len(entered.Get()), type_,
+		fill{k.pinScreen(title, message.Get(), digits, len(entered.Get()), type_,
 			func() { entered.Set(dropLast(entered.Get())) }, func() { done("") })},
 		fill{ui.ZStack(options).Align(geom.Bottom).PaddingInsets(geom.Insets{Bottom: 12})},
 	)
@@ -116,21 +116,18 @@ func dropLast(s string) string {
 	return s[:len(s)-1]
 }
 
-func lockedFor(d time.Duration) string {
-	m := int(d.Round(time.Minute) / time.Minute)
-	switch {
-	case m <= 1:
-		return "Too many failed attempts. Try again in 1 minute."
-	case m < 120:
-		return fmt.Sprintf("Too many failed attempts. Try again in %d minutes.", m)
+func (k *Kiosk) lockedFor(d time.Duration) string {
+	m := max(int(d.Round(time.Minute)/time.Minute), 1)
+	if m < 120 {
+		return k.trn(txtLockedMinutes, m)
 	}
-	return fmt.Sprintf("Too many failed attempts. Try again in %d hours.", (m+30)/60)
+	return k.trv(txtLockedHours, i18n.Int("n", (m+30)/60))
 }
 
 // pinScreen is the screen of a passcode: a title, a dot per digit, filled
 // as far as they are typed, a message, and a keypad large enough for a
 // finger on a 5 inch panel.
-func pinScreen(title, message string, digits, filled int, type_ func(rune), del, cancel func()) gift.View {
+func (k *Kiosk) pinScreen(title, message string, digits, filled int, type_ func(rune), del, cancel func()) gift.View {
 	var dots []gift.View
 	for i := range digits {
 		d := ui.Box().Frame(14, 14).CornerRadius(7).Border(ui.Border{Width: 1.5, Color: ui.ColorLabel})
@@ -152,11 +149,11 @@ func pinScreen(title, message string, digits, filled int, type_ func(rune), del,
 		}
 		rows = append(rows, ui.HStack(ks...).Gap(24))
 	}
-	plain := func(label string, fn func()) gift.View {
+	plain := func(key, label string, fn func()) gift.View {
 		return ui.Button(ui.Text(label).FontSize(17).Foreground(ui.ColorAccent), fn).Frame(72, 72).
-			Background(ui.ColorClear).Border(ui.Border{}).Key("kiosk.pin." + strings.ToLower(label))
+			Background(ui.ColorClear).Border(ui.Border{}).Key("kiosk.pin." + key)
 	}
-	rows = append(rows, ui.HStack(plain("Cancel", cancel), digit('0'), plain("Delete", del)).Gap(24))
+	rows = append(rows, ui.HStack(plain("cancel", k.tr(txtCancel), cancel), digit('0'), plain("delete", k.tr(txtDelete), del)).Gap(24))
 	msg := ui.Text(message).FontSize(14).Foreground(ui.ColorDanger).Key("kiosk.pin.message")
 	return ui.ZStack(
 		ui.VStack(

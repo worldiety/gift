@@ -69,16 +69,23 @@ func (s *store) save() error {
 	return os.Rename(tmp, s.path)
 }
 
+// The reasons a PIN is not taken.
+var (
+	errPINLength   = errors.New("kiosk: a passcode has 4 or 6 digits")
+	errPINDigits   = errors.New("kiosk: a passcode has only digits")
+	errPINRepeated = errors.New("kiosk: a passcode of one digit repeated is too easy to guess")
+)
+
 // checkPIN reports whether pin is a PIN: 4 or 6 digits, not all the same.
 func checkPIN(pin string) error {
 	if len(pin) != 4 && len(pin) != 6 {
-		return errors.New("A passcode has 4 or 6 digits.")
+		return errPINLength
 	}
 	if strings.Trim(pin, "0123456789") != "" {
-		return errors.New("A passcode has only digits.")
+		return errPINDigits
 	}
 	if strings.Count(pin, pin[:1]) == len(pin) {
-		return errors.New("A passcode of one digit repeated is too easy to guess.")
+		return errPINRepeated
 	}
 	return nil
 }

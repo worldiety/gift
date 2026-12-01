@@ -8,6 +8,9 @@ import (
 	"path/filepath"
 	"sync"
 
+	"github.com/worldiety/i18n"
+	"golang.org/x/text/language"
+
 	"github.com/worldiety/gift"
 	"github.com/worldiety/gift/kiosk/system"
 	"github.com/worldiety/gift/ui"
@@ -22,6 +25,10 @@ type Config struct {
 	// Title is the name of the device as the settings show it, Name if
 	// empty, and Version the version of the program.
 	Title, Version string
+	// Language is the language of the kiosk; the zero value takes that of
+	// the locale of the system, and English where the kiosk has no texts
+	// in it. See [Kiosk.Bundle] for the texts of the program.
+	Language language.Tag
 
 	// Home is the home screen: the program's own view on the wallpaper,
 	// between the status bar and the dock, where iPadOS has its grid of
@@ -143,9 +150,23 @@ type App struct {
 	Tint  ui.Color
 	// Protected apps ask for the PIN when [AreaApp] is protected.
 	Protected bool
+	// Dark apps draw on a dark background in either appearance, so that
+	// the status bar and the home bar over them are light.
+	Dark bool
+	// Hidden apps are not in the dock; the program opens them with
+	// [Kiosk.Open] or [Kiosk.StartGuidedAccess], a screen for guests say.
+	Hidden bool
 	// View builds the app. It has the screen between the status bar and
 	// the home bar, and draws its own background there.
 	View func(ctx *gift.Context, k *Kiosk) gift.View
+}
+
+// GuidedAccess is how [Kiosk.StartGuidedAccess] keeps the kiosk on one app,
+// after Guided Access of iOS: for guests, at a party or at a counter.
+type GuidedAccess struct {
+	// StatusBar keeps the status bar in sight, without Control Center;
+	// without it the app has the whole screen.
+	StatusBar bool
 }
 
 // StatusItem is an item of the status bar: a symbol, a short text, or both.
@@ -187,6 +208,10 @@ type Kiosk struct {
 
 	store *store
 
+	// lang is the language of the kiosk and bundle its texts.
+	lang   language.Tag
+	bundle *i18n.Bundle
+
 	// nav is the navigation of the frame, which the program changes from
 	// event handlers; nil until the first build.
 	nav *frame
@@ -215,12 +240,22 @@ type frame struct {
 	then func()
 	// appearance is "light" or "dark", as the settings chose it.
 	appearance *gift.State[string]
+	// guided is the app of guided access, if any, and ending whether the
+	// question to end it is asked, where there is no PIN to ask for.
+	guided *gift.State[guidedState]
+	ending *gift.State[bool]
 	// tick counts the minutes, for the clock and what the status bar reads
 	// from the system.
 	tick *gift.State[int]
 	// class is the size class of the window.
 	class *gift.State[SizeClass]
 	navi  *navigator
+}
+
+// guidedState is the app guided access keeps the kiosk on, -1 for none.
+type guidedState struct {
+	app       int
+	statusBar bool
 }
 
 // ccRequest is a request of the program to open or close Control Center;
@@ -252,6 +287,12 @@ func New(cfg Config) (*Kiosk, error) {
 	}
 	k := &Kiosk{cfg: cfg, sys: cfg.System}
 	k.store = openStore(filepath.Join(cfg.DataDir, "kiosk.json"))
+	k.lang = languageOf(cfg.Language)
+	b, ok := i18n.Default.MatchBundle(k.lang)
+	if !ok {
+		return nil, fmt.Errorf("kiosk: no texts in %v", k.lang)
+	}
+	k.bundle = b
 	return k, nil
 }
 
@@ -376,6 +417,57 @@ func (k *Kiosk) SizeClass(ctx *gift.Context) SizeClass {
 	return ctx.Read(k.nav.class)
 }
 
+// StartGuidedAccess keeps the kiosk on app i of [Config.Apps], which fills
+// the screen: there is no dock, no Control Center and no home bar, and the
+// program's other apps and the settings cannot be reached. Five taps within
+// two seconds in the top left corner end it, after the PIN if the device
+// has one, and the kiosk shows what it showed before. It lasts until it is
+// ended or the program ends, so a program that starts into it after a
+// restart calls this at its start. It must be called on the UI goroutine.
+func (k *Kiosk) StartGuidedAccess(i int, g GuidedAccess) {
+	f := k.nav
+	if f == nil || i < 0 || i >= len(k.cfg.Apps) {
+		return
+	}
+	k.ShowControlCenter(false)
+	f.asking.Set("")
+	f.then = nil
+	f.unlocked.Set(false)
+	f.guided.Set(guidedState{app: i, statusBar: g.StatusBar})
+}
+
+// EndGuidedAccess ends guided access without asking, for a program that
+// ends it itself.
+func (k *Kiosk) EndGuidedAccess() {
+	if f := k.nav; f != nil {
+		f.guided.Set(guidedState{app: -1})
+		f.ending.Set(false)
+		f.unlocked.Set(false)
+	}
+}
+
+// GuidedApp is the app guided access keeps the kiosk on, and whether there
+// is one.
+func (k *Kiosk) GuidedApp() (int, bool) {
+	if k.nav == nil || k.nav.guided == nil {
+		return -1, false
+	}
+	g := k.nav.guided.Get()
+	return g.app, g.app >= 0
+}
+
+// askEndGuided ends guided access after the PIN, or where the device has
+// none, after asking.
+func (k *Kiosk) askEndGuided() {
+	f := k.nav
+	if k.store.digits(k.cfg.PIN) == 0 {
+		f.ending.Set(true)
+		return
+	}
+	f.then = k.EndGuidedAccess
+	f.asking.Set(unlockThen)
+}
+
 // ShowControlCenter opens or closes Control Center.
 func (k *Kiosk) ShowControlCenter(open bool) {
 	if k.nav == nil {
@@ -417,17 +509,65 @@ func (k *Kiosk) do(fn func(ctx context.Context) error, then func(error)) {
 	}()
 }
 
-// errText is an error as a sentence for the settings.
-func errText(err error) string {
+// errText is an error as a sentence for the settings, in the language of
+// the kiosk where the kiosk knows the error.
+func (k *Kiosk) errText(err error) string {
+	var fe fieldError
 	switch {
 	case err == nil:
 		return ""
 	case errors.Is(err, system.ErrReadOnly):
-		return "This system can only be viewed here."
+		return k.tr(txtReadOnly)
 	case errors.Is(err, system.ErrUnsupported):
-		return "This system does not support this."
+		return k.tr(txtUnsupported)
 	case errors.Is(err, system.ErrWrongPassword):
-		return "The password is wrong."
+		return k.tr(txtWrongPassword)
+	case errors.Is(err, errPINLength):
+		return k.tr(txtPINLength)
+	case errors.Is(err, errPINDigits):
+		return k.tr(txtPINDigits)
+	case errors.Is(err, errPINRepeated):
+		return k.tr(txtPINRepeated)
+	case errors.Is(err, errNotInstalled):
+		return k.tr(txtNotInstalled)
+	case errors.Is(err, errNeedsAdmin):
+		return k.tr(txtNeedsAdmin)
+	case errors.As(err, &fe):
+		return k.trv(fe.text, i18n.String("value", fe.value))
 	}
 	return err.Error()
+}
+
+// errNotInstalled says that the program is not installed as the kiosk, and
+// errNeedsAdmin that pkexec found no administrator.
+var (
+	errNotInstalled = errors.New("kiosk: install the program as the kiosk first; see Startup")
+	errNeedsAdmin   = errors.New("kiosk: this needs the password of an administrator")
+)
+
+// fieldError is a field of a form that does not read: what it holds, and
+// the text that says so.
+type fieldError struct {
+	text  i18n.VarStrHnd
+	value string
+}
+
+func (e fieldError) Error() string {
+	return i18n.Default.MustMatchBundle(language.English).Resolve(e.text.String(), i18n.String("value", e.value))
+}
+
+// protectsApps reports whether an app or a control of the program asks for
+// the PIN when [AreaApp] is protected.
+func (k *Kiosk) protectsApps() bool {
+	for _, a := range k.cfg.Apps {
+		if a.Protected {
+			return true
+		}
+	}
+	for _, c := range k.cfg.Controls {
+		if c.Protected {
+			return true
+		}
+	}
+	return false
 }

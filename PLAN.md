@@ -3913,10 +3913,33 @@ wie iPadOS:
   und ein Wurf oeffnet, Name oeffnet Ethernet, App behaelt ihren Zustand, PIN
   vor dem WLAN-Schalter, Zoom bei Dichte 2), Fenster auf dem Mac ueber
   giftauto in beiden Groessenklassen, hell und dunkel.
-- Offen: ein interaktiver Home-Balken (die App folgt dem Finger), ein
-  gefuehrter Zugriff fuer den Gastbetrieb von eventprint (eine App ohne Dock
-  und Kontrollzentrum, Ausstieg nur mit PIN), deutsche Texte des Rahmens, der
-  Pi selbst.
+- Nachtrag (01.12.2026): was offen war.
+  - Gefuehrter Zugriff (`Kiosk.StartGuidedAccess`, `GuidedAccess{StatusBar}`,
+    `EndGuidedAccess`, `GuidedApp`) fuer den Gastbetrieb: eine App
+    bildschirmfuellend, ohne Dock, Kontrollzentrum und Home-Balken. Fuenf
+    Tipps in zwei Sekunden in der Ecke oben links (wie bisher in eventprint)
+    beenden ihn nach dem Code, ohne Code nach einer Rueckfrage. Haelt bis zum
+    Ende oder bis zum Programmende, nicht ueber einen Neustart. Dazu
+    `App.Hidden` (nicht im Dock) und `App.Dark` (helle Status- und
+    Home-Leiste).
+  - Der Home-Balken ist Teil der App-Ebene: die App schrumpft mit dem Finger
+    und folgt ihm (der untere Rand bleibt unter dem Finger), losgelassen ueber
+    12 % der Hoehe oder mit mehr als 600 px/s nach oben geht sie ins Symbol,
+    sonst zurueck; ein Tipp schliesst. Der Schluss startet an der Stelle, an
+    der der Finger sie liess.
+  - Texte ueber `github.com/worldiety/i18n` (Englisch, Deutsch) unter
+    `gift.kiosk.*` in `i18n.Default`; `Config.Language`, sonst LC_ALL,
+    LC_MESSAGES, LANG, sonst Englisch; `Kiosk.Bundle` und `Language`.
+    Datum, Groessen und Zahlen nach Sprache, bekannte Texte des Systems
+    (Speicherkategorien, Hinweise zum Versionsupgrade) uebersetzt, der Rest
+    des Systems bleibt englisch. Aktionen und Schalter haben feste Schluessel
+    (`kiosk.action.apply` statt des Titels). Fehler der PIN, der Formulare
+    und von pkexec sind jetzt Werte, die die Oberflaeche uebersetzt.
+  - Neue Abhaengigkeiten: worldiety/i18n, worldiety/option, x/text 0.43
+    (und damit x/sync 0.24).
+  - Geprueft: Tests ohne Fenster (Wischen kurz und lang, gefuehrter Zugriff
+    mit und ohne Code, Deutsch, Sprache aus der Locale). Nicht geprueft: das
+    Fenster (kein Bildschirm verfuegbar), der Pi (nicht erreichbar).
 
 ## 43. Native Benachrichtigungen
 

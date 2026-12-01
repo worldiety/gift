@@ -302,12 +302,38 @@ err := kiosk.Run(kiosk.Config{
   its dark surround is tapped.
 - **The home screen**: not a grid of icons, but the program's own view on a wallpaper, `Config.Home`, with
   whatever it wants to show at a glance. `Config.Wallpaper` replaces the gradient behind it.
-- **The dock** at the bottom: the program's apps and Settings. An app grows out of its icon over the home screen
-  and shrinks back into it when the bar at its bottom is swiped up or tapped. It stays mounted behind the home
-  screen, so it shows what it showed when it is opened again.
+- **The dock** at the bottom: the program's apps and Settings. An app grows out of its icon over the home screen.
+  The bar at its bottom sends it back: swiped up, the picture of the app shrinks and follows the finger, and let
+  go far enough up, or thrown, it goes back into its icon; short of that it returns, and a tap on the bar sends it
+  back too. It stays mounted behind the home screen, so it shows what it showed when it is opened again. An app
+  marked `Dark` draws on a dark background and gets a light status bar and home bar; one marked `Hidden` is not in
+  the dock and is opened by the program.
 
 `Kiosk.Open`, `Kiosk.Home`, `Kiosk.OpenSettings` and `Kiosk.ShowControlCenter` do the same from the program. The
 [kiosk example](../../examples/example-kiosk/) is this program, with screenshots of both layouts.
+
+### Guided access
+
+For guests, at a party or at a counter, `Kiosk.StartGuidedAccess` keeps the kiosk on one app, after Guided Access
+of iOS. The app fills the screen, with the status bar if `GuidedAccess.StatusBar` keeps it; there is no dock, no
+Control Center and no home bar, and neither the other apps nor the settings can be reached. Five taps within two
+seconds in the top left corner end it, after the passcode if the device has one, and only after a question if it
+has none, so a device that guests use needs a passcode. It lasts until it is ended or the program ends:
+
+```go
+kiosk.App{Title: "Party", Hidden: true, Dark: true, View: party} // not in the dock
+// ...
+k.StartGuidedAccess(2, kiosk.GuidedAccess{StatusBar: true})     // from a control, say
+```
+
+### Languages
+
+The kiosk speaks English and German, through [`github.com/worldiety/i18n`](https://github.com/worldiety/i18n):
+`Config.Language`, or the language of the locale of the system (`LC_ALL`, `LC_MESSAGES`, `LANG`), or English. Its
+texts are resources in `i18n.Default` under keys that begin with `gift.kiosk.`, so a program adds a language or
+changes a text there, and `Kiosk.Bundle` gives the program the bundle of the same language for its own texts. The
+date in the status bar and in Control Center, sizes and numbers follow the language; what the system reports in
+its own words, a package's status during an update say, stays as the system says it.
 
 ### No install scripts
 

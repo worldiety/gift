@@ -94,15 +94,18 @@ func (k *Kiosk) dockApp(i int) App {
 		}
 		return a
 	}
-	return App{Title: "Settings", Icon: outline.Cog, Tint: tintGray}
+	return App{Title: k.tr(txtSettings), Icon: outline.Cog, Tint: tintGray}
 }
 
 // dock is the glass shelf at the bottom of the home screen with the icons of
 // the apps and of Settings.
 func (k *Kiosk) dock(ctx *gift.Context, m metrics) gift.View {
-	n := k.settingsApp() + 1
+	_, n, _ := k.dockSlot(k.settingsApp())
 	var items []gift.View
-	for i := range n {
+	for i := 0; i <= k.settingsApp(); i++ {
+		if _, _, ok := k.dockSlot(i); !ok {
+			continue
+		}
 		a := k.dockApp(i)
 		cell := []gift.View{appIcon(a.Icon, a.Tint, m.icon)}
 		if m.label > 0 {
@@ -110,7 +113,7 @@ func (k *Kiosk) dock(ctx *gift.Context, m metrics) gift.View {
 		}
 		items = append(items, ui.Button(ui.VStack(cell...).Gap(4).Align(geom.Center), func() { k.Open(i) }).
 			Background(ui.ColorClear).Border(ui.Border{}).Padding(0).Frame(m.cell, m.dockSize(n).H-2*m.pad).
-			Label(a.Title).Key(dockKey(i, n)))
+			Label(a.Title).Key(k.dockKey(i)))
 	}
 	return ui.HStack(items...).Gap(m.gap).Padding(m.pad).
 		Background(ui.Glass()).
@@ -120,10 +123,10 @@ func (k *Kiosk) dock(ctx *gift.Context, m metrics) gift.View {
 		Key("kiosk.dock")
 }
 
-// dockKey is the key of the icon of app i of n in the dock, that of
-// Settings kiosk.dock.settings.
-func dockKey(i, n int) string {
-	if i == n-1 {
+// dockKey is the key of the icon of app i in the dock, that of Settings
+// kiosk.dock.settings.
+func (k *Kiosk) dockKey(i int) string {
+	if i == k.settingsApp() {
 		return "kiosk.dock.settings"
 	}
 	return fmt.Sprintf("kiosk.dock.%d", i)
@@ -159,17 +162,36 @@ func (k *Kiosk) appView(i int, m metrics) gift.View {
 	).Gap(0).Background(ui.ColorBackground)
 }
 
-// The durations of an app growing out of the dock and shrinking back.
+// The durations of an app growing out of the dock, shrinking back, and
+// going back to its place when the home bar was not pulled far enough.
 const (
-	appOpen  = 380 * time.Millisecond
-	appClose = 300 * time.Millisecond
+	appOpen   = 380 * time.Millisecond
+	appClose  = 300 * time.Millisecond
+	appReturn = 260 * time.Millisecond
 )
+
+// dockSlot is the place of app i in the dock and how many apps the dock
+// has; ok is false for an app the dock does not show.
+func (k *Kiosk) dockSlot(i int) (slot, n int, ok bool) {
+	for j := 0; j <= k.settingsApp(); j++ {
+		if j < len(k.cfg.Apps) && k.cfg.Apps[j].Hidden {
+			continue
+		}
+		if j == i {
+			slot, ok = n, true
+		}
+		n++
+	}
+	return slot, n, ok
+}
 
 // appLayer is app i over the home screen: growing out of its icon when it
 // comes to the front, shrinking into it when it goes back, hidden behind
-// the home screen otherwise.
+// the home screen otherwise. In front, it has the home bar at its bottom.
 func (k *Kiosk) appLayer(i int, front, shown bool, m metrics) gift.View {
-	return appLayer{i: i, n: k.settingsApp() + 1, front: front, shown: shown, m: m, tint: k.dockApp(i).Tint,
+	slot, n, ok := k.dockSlot(i)
+	return appLayer{i: i, slot: slot, n: n, inDock: ok, front: front, shown: shown, m: m, tint: k.dockApp(i).Tint,
+		label: k.tr(txtHome), home: k.Home, dark: i < len(k.cfg.Apps) && k.cfg.Apps[i].Dark,
 		closed: func() {
 			if k.nav.closing.Get() == i {
 				k.nav.closing.Set(-1)
@@ -179,11 +201,14 @@ func (k *Kiosk) appLayer(i int, front, shown bool, m metrics) gift.View {
 }
 
 type appLayer struct {
-	i, n         int
+	i, slot, n   int
+	inDock       bool
 	front, shown bool
 	m            metrics
 	tint         ui.Color
-	closed       func()
+	dark         bool
+	label        string
+	home, closed func()
 	child        gift.View
 }
 
@@ -192,92 +217,232 @@ var appLayerType = gift.RegisterType("kiosk.appLayer")
 func (appLayer) ViewType() gift.TypeID { return appLayerType }
 
 func (a appLayer) Build(*gift.BuildContext) gift.Element {
-	n := &appNode{a: a}
-	return gift.Element{Key: fmt.Sprintf("kiosk.layer.%d", a.i), Layouter: n, Painter: n, Interactor: n,
+	n := &appNode{a: a, bar: ui.ResolveColor(ui.ColorLabel)}
+	if a.dark {
+		n.bar = ui.RGB(255, 255, 255)
+	}
+	return gift.Element{Key: fmt.Sprintf("kiosk.layer.%d", a.i), Label: a.label, Layouter: n, Painter: n, Interactor: n,
 		Hidden: !a.shown, Children: []gift.View{a.child}, Flex: 1}
 }
 
+// pic is where the picture of an app is: its centre, and its scale against
+// the whole window.
+type pic struct {
+	c geom.Point
+	s float32
+}
+
+func (p pic) lerp(q pic, f float32) pic {
+	return pic{c: geom.Pt(lerp(p.c.X, q.c.X, f), lerp(p.c.Y, q.c.Y, f)), s: lerp(p.s, q.s, f)}
+}
+
 // appState is what a layer keeps across builds: whether it was in front at
-// the last layout, and since when.
+// the last layout, the movement of its picture, and the finger on its home
+// bar.
 type appState struct {
 	seen  bool
 	front bool
-	since time.Duration
+
+	from, to pic
+	since    time.Duration
+	dur      time.Duration
+
+	pressed, dragging bool
+	start, last       geom.Point
+	lastT             time.Duration
+	vel               float32 // upwards, in pixels a second
+	cur               pic
 }
 
-type appNode struct{ a appLayer }
+type appNode struct {
+	a   appLayer
+	bar ui.Color
+}
+
+// full is the picture on the whole window b, icon that of the icon in the
+// dock, or a small one in the middle for an app the dock does not show.
+func (n *appNode) full(b geom.Rect) pic {
+	return pic{c: geom.Pt(b.Min.X+b.Width()/2, b.Min.Y+b.Height()/2), s: 1}
+}
+
+func (n *appNode) icon(b geom.Rect) pic {
+	if !n.a.inDock {
+		return pic{c: n.full(b).c, s: 0.3}
+	}
+	r := n.a.m.iconRect(b.Size(), n.a.slot, n.a.n).Translate(b.Min)
+	return pic{c: geom.Pt(r.Min.X+r.Width()/2, r.Min.Y+r.Height()/2), s: r.Width() / b.Width()}
+}
+
+// at is where the picture is at now.
+func (n *appNode) at(st *appState, now time.Duration) pic {
+	if st.dragging {
+		return st.cur
+	}
+	if st.dur <= 0 {
+		return st.to
+	}
+	t := min(float32(now-st.since)/float32(st.dur), 1)
+	e := 1 - (1-t)*(1-t)*(1-t) // ease out
+	return st.from.lerp(st.to, e)
+}
+
+// move starts the movement of the picture from where it is to to.
+func (n *appNode) move(st *appState, now time.Duration, from, to pic, d time.Duration) {
+	st.from, st.to, st.since, st.dur = from, to, max(now, 1), d
+}
 
 func (n *appNode) Layout(ctx *gift.LayoutContext, c geom.Constraints) geom.Size {
 	st := ctx.Retained[appState]()
-	if !st.seen || st.front != n.a.front {
-		st.seen, st.front, st.since = true, n.a.front, max(ctx.Now(), 1)
-		if n.a.front {
-			ctx.Animate(appOpen)
-		} else {
-			ctx.Animate(appClose)
-			ctx.After(appClose)
-		}
-	}
 	size := c.Constrain(c.Max)
+	b := geom.Rect{Max: geom.Pt(size.W, size.H)}
+	now := ctx.Now()
+	switch {
+	case !st.seen && n.a.front:
+		n.move(st, now, n.icon(b), n.full(b), appOpen)
+		ctx.Animate(appOpen)
+	case !st.seen:
+		n.move(st, now, n.icon(b), n.icon(b), 0)
+	case st.front != n.a.front && n.a.front:
+		from := n.icon(b)
+		if now-st.since < st.dur {
+			from = n.at(st, now) // turned round on its way into the dock
+		}
+		n.move(st, now, from, n.full(b), appOpen)
+		ctx.Animate(appOpen)
+	case st.front != n.a.front:
+		st.dragging, st.pressed = false, false
+		n.move(st, now, n.at(st, now), n.icon(b), appClose)
+		ctx.Animate(appClose)
+		ctx.After(appClose)
+	}
+	st.seen, st.front = true, n.a.front
 	ctx.Measure(0, geom.Tight(size))
 	ctx.Place(0, geom.Point{})
 	return size
 }
 
-// phase is how far the app is out of its icon, from 0 in the dock to 1 on
-// the whole screen, eased.
-func (n *appNode) phase(now time.Duration, st *appState) float32 {
-	d := appOpen
-	if !st.front {
-		d = appClose
-	}
-	t := min(float32(now-st.since)/float32(d), 1)
-	e := 1 - (1-t)*(1-t)*(1-t) // ease out
-	if !st.front {
-		e = 1 - e
-	}
-	return e
-}
-
 func (n *appNode) Paint(ctx *gift.PaintContext) {
 	st := ctx.Retained[appState]()
 	b := ctx.Bounds()
-	f := n.phase(ctx.Now(), st)
-	if f >= 1 && st.front {
+	now := ctx.Now()
+	// The pictures are relative to the node, as the layout computed them.
+	lb := geom.Rect{Max: geom.Pt(b.Width(), b.Height())}
+	p := n.at(st, now)
+	full := n.full(lb)
+	if !st.dragging && now-st.since >= st.dur && p.s >= 1 {
 		ctx.PaintChildren()
+		n.paintBar(ctx, b)
 		return
 	}
-	icon := n.a.m.iconRect(b.Size(), n.a.i, n.a.n).Translate(b.Min)
-	// The picture of the app grows from the icon, in the proportions of the
-	// screen, its centre moving from the icon's to the screen's; the icon's
-	// colour lies over it and fades as it grows.
-	s := lerp(icon.Width()/b.Width(), 1, f)
-	c := geom.Pt(lerp(icon.Min.X+icon.Width()/2, b.Min.X+b.Width()/2, f), lerp(icon.Min.Y+icon.Height()/2, b.Min.Y+b.Height()/2, f))
-	w, h := b.Width()*s, b.Height()*s
-	r := geom.Rc(c.X-w/2, c.Y-h/2, c.X+w/2, c.Y+h/2)
-	radius := lerp(n.a.m.icon*0.225, 0, f)
+	icon := n.icon(lb)
+	// How far the picture is from the icon, 0 there and 1 on the window.
+	f := min(max((p.s-icon.s)/max(full.s-icon.s, 1e-3), 0), 1)
+	w, h := b.Width()*p.s, b.Height()*p.s
+	r := geom.Rc(p.c.X-w/2, p.c.Y-h/2, p.c.X+w/2, p.c.Y+h/2).Translate(b.Min)
+	iconR := n.a.m.icon * 0.225
+	radius := iconR*(1-f) + 30*min(1, 4*(1-f))*f
 	ctx.Add(render.Op{Kind: render.OpShadow, Bounds: r.Translate(geom.Pt(0, 8)), Color: ui.Fade(ui.RGBA(0, 0, 0, 60), f), CornerRadius: radius, Blur: 30})
 	// A clip is in device pixels, the rectangle in the node's.
 	db := ctx.DeviceBounds()
 	k := db.Width() / b.Width()
 	ctx.PushClip(geom.Rc(db.Min.X+(r.Min.X-b.Min.X)*k, db.Min.Y+(r.Min.Y-b.Min.Y)*k,
 		db.Min.X+(r.Max.X-b.Min.X)*k, db.Min.Y+(r.Max.Y-b.Min.Y)*k))
-	ctx.PushTransform(geom.Translate(geom.Pt(-b.Min.X, -b.Min.Y)).Mul(geom.Scale(s, s)).Mul(geom.Translate(r.Min)))
+	ctx.PushTransform(geom.Translate(geom.Pt(-b.Min.X, -b.Min.Y)).Mul(geom.Scale(p.s, p.s)).Mul(geom.Translate(r.Min)))
 	ctx.PaintChildren()
 	ctx.PopTransform()
 	ctx.PopClip()
 	if tint := 1 - min(f*2.5, 1); tint > 0 {
 		ctx.Add(render.Op{Kind: render.OpFillRoundRect, Bounds: r, Color: ui.Fade(n.a.tint, tint), CornerRadius: radius})
 	}
-	ctx.Animate(16 * time.Millisecond)
+	if !st.dragging {
+		ctx.Animate(16 * time.Millisecond)
+	}
 }
 
-// HandleEvent tells the kiosk that the app is back in the dock, once it has
-// shrunk into it.
+// paintBar draws the home bar at the bottom of the app in front.
+func (n *appNode) paintBar(ctx *gift.PaintContext, b geom.Rect) {
+	if !n.a.front {
+		return
+	}
+	w := min(b.Width()*0.4, 140)
+	y := b.Max.Y - n.a.m.homeBar/2
+	r := geom.Rc(b.Min.X+(b.Width()-w)/2, y-2.5, b.Min.X+(b.Width()+w)/2, y+2.5)
+	ctx.Add(render.Op{Kind: render.OpFillRoundRect, Bounds: r, Color: ui.Fade(n.bar, 0.55), CornerRadius: 2.5})
+}
+
+// HandleEvent follows the finger on the home bar, at the bottom of the app
+// in front: the picture of the app shrinks and goes up with it. Let go far
+// enough up, or thrown up, the app goes back into the dock, and short of
+// that it goes back to its place; a tap on the bar sends it to the dock too.
+// Once the app is back in the dock, it tells the kiosk.
 func (n *appNode) HandleEvent(ctx *gift.EventContext, e gift.Event) bool {
 	st := ctx.Retained[appState]()
-	if e.Kind == gift.EventTimer && !st.front && ctx.Now()-st.since >= appClose-time.Millisecond {
-		n.a.closed()
+	now := ctx.Now()
+	db := ctx.DeviceBounds()
+	b := ctx.Bounds()
+	switch e.Kind {
+	case gift.EventTimer:
+		if !st.front && now-st.since >= appClose-time.Millisecond {
+			n.a.closed()
+		}
+		return true
+	case gift.EventPointerDown:
+		if !n.a.front || e.Pos.Y < db.Max.Y-n.a.m.homeBar-10 {
+			return false
+		}
+		st.pressed, st.dragging = true, false
+		st.start, st.last, st.lastT, st.vel = e.Pos, e.Pos, now, 0
+		return true
+	case gift.EventPointerMove:
+		if !st.pressed {
+			return false
+		}
+		up := st.start.Y - e.Pos.Y
+		if !st.dragging {
+			if up < 10 && up > -10 {
+				return true
+			}
+			st.dragging = true
+		}
+		if dt := now - st.lastT; dt > 0 {
+			v := (st.last.Y - e.Pos.Y) / float32(dt.Seconds())
+			st.vel = 0.6*v + 0.4*st.vel
+		}
+		st.last, st.lastT = e.Pos, now
+		up = max(up, 0)
+		w, h := b.Width(), b.Height()
+		s := 1 - 0.55*min(up/(h*0.7), 1)
+		// The bottom of the picture stays under the finger.
+		st.cur = pic{c: geom.Pt(w/2+(e.Pos.X-st.start.X)*0.5, h-up-s*h/2), s: s}
+		ctx.Repaint()
+		return true
+	case gift.EventPointerUp, gift.EventPointerCancel:
+		if !st.pressed {
+			return false
+		}
+		st.pressed = false
+		if !st.dragging {
+			if e.Kind == gift.EventPointerUp {
+				n.a.home()
+			}
+			return true
+		}
+		st.dragging = false
+		if now-st.lastT > 80*time.Millisecond {
+			st.vel = 0
+		}
+		up := st.start.Y - st.last.Y
+		local := geom.Rect{Max: geom.Pt(b.Width(), b.Height())}
+		if e.Kind == gift.EventPointerUp && (up > 0.12*b.Height() || st.vel > 600) {
+			// The layout that the kiosk's state brings sends the picture from
+			// where the finger left it into the dock.
+			n.move(st, now, st.cur, st.cur, 0)
+			n.a.home()
+		} else {
+			n.move(st, now, st.cur, n.full(local), appReturn)
+			ctx.Animate(appReturn)
+		}
+		ctx.Repaint()
 		return true
 	}
 	return false
@@ -286,9 +451,8 @@ func (n *appNode) HandleEvent(ctx *gift.EventContext, e gift.Event) bool {
 func lerp(a, b, f float32) float32 { return a + (b-a)*f }
 
 // statusBar is the time and the date on the left, the program's items and
-// the network on the right. Over an app the text is that of the app's
-// background.
-func (k *Kiosk) statusBar(ctx *gift.Context, m metrics, inApp bool) gift.View {
+// the network on the right, in light text over a dark app.
+func (k *Kiosk) statusBar(ctx *gift.Context, m metrics, light bool) gift.View {
 	tick := ctx.Read(k.nav.tick)
 	ifs := use(ctx, k, "ifaces", k.sys.Interfaces)
 	seen := ctx.State("seen", tick)
@@ -298,9 +462,12 @@ func (k *Kiosk) statusBar(ctx *gift.Context, m metrics, inApp bool) gift.View {
 	}
 	now := time.Now()
 	fg := ui.ColorLabel
+	if light {
+		fg = ui.RGB(255, 255, 255)
+	}
 	left := ui.HStack(
 		ui.Text(now.Format("15:04")).FontSize(m.text).Font(bold()).Foreground(fg).Key("kiosk.clock"),
-		ui.Text(now.Format("Mon 2 Jan")).FontSize(m.text).Foreground(fg),
+		ui.Text(k.dateShort(now)).FontSize(m.text).Foreground(fg),
 	).Gap(8).Align(geom.Center)
 	var right []gift.View
 	if k.cfg.Status != nil {
@@ -365,70 +532,6 @@ func (n *tickerNode) Layout(ctx *gift.LayoutContext, c geom.Constraints) geom.Si
 func (n *tickerNode) HandleEvent(_ *gift.EventContext, e gift.Event) bool {
 	if e.Kind == gift.EventTimer && time.Now().Unix()/60 > n.t.minute {
 		n.t.fire()
-		return true
-	}
-	return false
-}
-
-// homeBar is the bar at the bottom of an app: swiped up, or tapped, it
-// sends the app back into the dock.
-type homeBar struct {
-	k *Kiosk
-	m metrics
-}
-
-var homeBarType = gift.RegisterType("kiosk.homeBar")
-
-func (homeBar) ViewType() gift.TypeID { return homeBarType }
-
-func (h homeBar) Build(*gift.BuildContext) gift.Element {
-	n := &homeBarNode{h: h, c: ui.ResolveColor(ui.ColorLabel)}
-	return gift.Element{Key: "kiosk.homebar", Label: "Home", Layouter: n, Painter: n, Interactor: n}
-}
-
-type homeBarState struct {
-	pressed bool
-	from    float32
-	done    bool
-}
-
-type homeBarNode struct {
-	h homeBar
-	c ui.Color
-}
-
-func (n *homeBarNode) Layout(_ *gift.LayoutContext, c geom.Constraints) geom.Size {
-	return c.Constrain(geom.Sz(min(c.Max.W, 320), n.h.m.homeBar))
-}
-
-func (n *homeBarNode) Paint(ctx *gift.PaintContext) {
-	b := ctx.Bounds()
-	w := min(b.Width()*0.5, 140)
-	y := b.Min.Y + b.Height()/2
-	r := geom.Rc(b.Min.X+(b.Width()-w)/2, y-2.5, b.Min.X+(b.Width()+w)/2, y+2.5)
-	ctx.Add(render.Op{Kind: render.OpFillRoundRect, Bounds: r, Color: ui.Fade(n.c, 0.55), CornerRadius: 2.5})
-}
-
-func (n *homeBarNode) HandleEvent(ctx *gift.EventContext, e gift.Event) bool {
-	st := ctx.Retained[homeBarState]()
-	switch e.Kind {
-	case gift.EventPointerDown:
-		st.pressed, st.from, st.done = true, e.Pos.Y, false
-		return true
-	case gift.EventPointerMove:
-		if st.pressed && !st.done && st.from-e.Pos.Y > 24 {
-			st.done = true
-			n.h.k.Home()
-		}
-		return st.pressed
-	case gift.EventPointerUp, gift.EventPointerCancel:
-		if !st.pressed {
-			return false
-		}
-		st.pressed = false
-		if !st.done && e.Kind == gift.EventPointerUp && e.Inside {
-			n.h.k.Home()
-		}
 		return true
 	}
 	return false

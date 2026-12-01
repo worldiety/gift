@@ -1,6 +1,7 @@
 package kiosk
 
 import (
+	"golang.org/x/text/language"
 	"net/netip"
 	"path/filepath"
 	"testing"
@@ -68,5 +69,22 @@ func TestVersionsCompareByTheirNumbers(t *testing.T) {
 		if got := newer(c.a, c.b); got != c.want {
 			t.Errorf("newer(%q, %q) = %v", c.a, c.b, got)
 		}
+	}
+}
+
+func TestTheLanguageComesFromTheLocale(t *testing.T) {
+	t.Setenv("LC_ALL", "")
+	t.Setenv("LC_MESSAGES", "")
+	for _, c := range []struct{ lang, want string }{
+		{"de_AT.UTF-8", "de"}, {"de_DE@euro", "de"}, {"en_GB.UTF-8", "en"},
+		{"fr_FR.UTF-8", "en"}, {"C.UTF-8", "en"}, {"", "en"},
+	} {
+		t.Setenv("LANG", c.lang)
+		if b, _ := languageOf(language.Und).Base(); b.String() != c.want {
+			t.Errorf("LANG=%q speaks %v, want %s", c.lang, b, c.want)
+		}
+	}
+	if b, _ := languageOf(language.German).Base(); b.String() != "de" {
+		t.Error("the configured language is not taken")
 	}
 }

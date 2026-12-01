@@ -168,7 +168,7 @@ func (k *Kiosk) privileged(ctx context.Context, action string) error {
 	if err := cmd.Run(); err != nil {
 		var ee *exec.ExitError
 		if errors.As(err, &ee) && (ee.ExitCode() == 126 || ee.ExitCode() == 127) {
-			return errors.New("This needs the password of an administrator.")
+			return errNeedsAdmin
 		}
 		msg := strings.TrimSpace(out.String())
 		if i := strings.LastIndexByte(msg, '\n'); i >= 0 {

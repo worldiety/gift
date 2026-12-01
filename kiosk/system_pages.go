@@ -2,9 +2,10 @@ package kiosk
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/worldiety/i18n"
 
 	"github.com/worldiety/gift"
 	"github.com/worldiety/gift/kiosk/system"
@@ -30,7 +31,7 @@ func (k *Kiosk) updatesPage(ctx *gift.Context, n *navigator, _ string) gift.View
 		kids = append(kids, gift.Component("release", k.releaseUpgrade))
 	}
 	if len(kids) == 0 {
-		kids = append(kids, status("The updates of this device are managed by its supplier.", false))
+		kids = append(kids, status(k.tr(txtSupplier), false))
 	}
 	return scroll(kids...)
 }
@@ -48,17 +49,17 @@ func (k *Kiosk) appUpdates(ctx *gift.Context) gift.View {
 	ctx.Read(frac)
 	check := func() {
 		busy.Set(true)
-		msg.Set("Checking…")
+		msg.Set(k.tr(txtChecking))
 		go func() {
 			r, err := k.cfg.AppUpdater.Check(context.Background())
 			k.post(func() {
 				busy.Set(false)
 				if err != nil {
-					msg.Set(errText(err))
+					msg.Set(k.errText(err))
 					return
 				}
 				if !newer(r.Version, k.cfg.Version) {
-					msg.Set(k.cfg.Title + " is up to date.")
+					msg.Set(k.trv(txtUpToDate, i18n.String("name", k.cfg.Title)))
 					rel.Set(nil)
 					return
 				}
@@ -76,22 +77,22 @@ func (k *Kiosk) appUpdates(ctx *gift.Context) gift.View {
 				busy.Set(false)
 				frac.Set(-1)
 				if err != nil {
-					msg.Set(errText(err))
+					msg.Set(k.errText(err))
 				}
 			})
 		}()
 	}
 	rows := []gift.View{value(k.cfg.Title, k.cfg.Version)}
 	if r := rel.Get(); r != nil {
-		rows = append(rows, ui.Row("Version "+r.Version).Subtitle(r.Notes).Key("kiosk.app.release"))
+		rows = append(rows, ui.Row(k.trv(txtVersion, i18n.String("v", r.Version))).Subtitle(r.Notes).Key("kiosk.app.release"))
 		if f := frac.Get(); f >= 0 {
 			rows = append(rows, ui.Row("").Accessory(ui.ProgressBar(f).Flex(1)))
 		}
-		rows = append(rows, action("Download and Install", false, busy.Get(), install))
+		rows = append(rows, action("download", k.tr(txtDownload), false, busy.Get(), install))
 	} else {
-		rows = append(rows, action("Check for Updates", false, busy.Get(), check))
+		rows = append(rows, action("check", k.tr(txtCheckUpdates), false, busy.Get(), check))
 	}
-	return ui.VStack(section("This Program", "", rows...), status(msg.Get(), false)).Gap(6)
+	return ui.VStack(section(k.tr(txtThisProgram), "", rows...), status(msg.Get(), false)).Gap(6)
 }
 
 // installApp downloads a version of the program, puts it in the place of
@@ -102,7 +103,7 @@ func (k *Kiosk) installApp(ctx context.Context, r AppRelease, progress func(floa
 		return err
 	}
 	if !st.Installed || st.Executable == "" {
-		return fmt.Errorf("Install the program as the kiosk first; see Startup.")
+		return errNotInstalled
 	}
 	path, err := k.cfg.AppUpdater.Download(ctx, r, filepath.Dir(st.Executable), progress)
 	if err != nil {
@@ -137,16 +138,16 @@ func (k *Kiosk) systemUpdates(ctx *gift.Context) gift.View {
 	can := k.sys.Can(system.CanUpdates)
 	check := func() {
 		busy.Set(true)
-		msg.Set("Checking for updates…")
+		msg.Set(k.tr(txtCheckingUpd))
 		go func() {
 			p, err := k.sys.CheckUpdates(context.Background())
 			k.post(func() {
 				busy.Set(false)
-				msg.Set(errText(err))
+				msg.Set(k.errText(err))
 				if err == nil {
 					pkgs.Set(&p)
 					if len(p) == 0 {
-						msg.Set(k.sys.Platform().Name + " is up to date.")
+						msg.Set(k.trv(txtUpToDate, i18n.String("name", k.sys.Platform().Name)))
 					}
 				}
 			})
@@ -179,26 +180,26 @@ func (k *Kiosk) systemUpdates(ctx *gift.Context) gift.View {
 		for _, pk := range *p {
 			rows = append(rows, ui.Row(pk.Name).Subtitle(pk.Current+" → "+pk.Candidate).Key("kiosk.pkg."+pk.Name))
 		}
-		rows = append(rows, action(fmt.Sprintf("Install %d Updates", len(*p)), false, busy.Get() || !can, install))
+		rows = append(rows, action("install", k.trn(txtInstallUpdates, len(*p)), false, busy.Get() || !can, install))
 	} else {
-		rows = append(rows, action("Check for Updates", false, busy.Get() || !can, check))
+		rows = append(rows, action("check", k.tr(txtCheckUpdates), false, busy.Get() || !can, check))
 	}
 	footer := ""
 	if plat.Kind == system.RaspberryPiOS {
-		footer = "Raspberry Pi OS installs its updates with full-upgrade, as Raspberry Pi recommends."
+		footer = k.tr(txtPiFooter)
 	}
-	kids := []gift.View{section("System", footer, rows...)}
+	kids := []gift.View{section(k.tr(txtSystem), footer, rows...)}
 	if r := run.Get(); r != nil && r.done {
 		if r.err != nil {
-			kids = append(kids, status(errText(r.err), true))
+			kids = append(kids, status(k.errText(r.err), true))
 		} else {
-			kids = append(kids, status("The updates are installed.", false))
+			kids = append(kids, status(k.tr(txtUpdatesDone), false))
 		}
 	}
 	if info.val.RebootRequired {
-		kids = append(kids, section("", "Some updates take effect after a restart.",
-			action("Restart Now", false, !k.sys.Can(system.CanPower), func() {
-				k.do(background(k.sys.Reboot), func(err error) { msg.Set(errText(err)) })
+		kids = append(kids, section("", k.tr(txtAfterRestart),
+			action("restart", k.tr(txtRestartNow), false, !k.sys.Can(system.CanPower), func() {
+				k.do(background(k.sys.Reboot), func(err error) { msg.Set(k.errText(err)) })
 			})))
 	}
 	kids = append(kids, status(msg.Get(), false))
@@ -219,34 +220,34 @@ func (k *Kiosk) releaseUpgrade(ctx *gift.Context) gift.View {
 	var rows []gift.View
 	switch {
 	case !rel.done:
-		rows = append(rows, ui.Row("Checking…"))
+		rows = append(rows, ui.Row(k.tr(txtChecking)))
 	case r.Available:
-		rows = append(rows, value("Available", r.Name),
-			action("Upgrade to "+r.Name, false, busy.Get() || !r.Supported || !k.sys.Can(system.CanReleaseUpgrade),
+		rows = append(rows, value(k.tr(txtAvailable), r.Name),
+			action("upgrade", k.trv(txtUpgradeTo, i18n.String("name", r.Name)), false, busy.Get() || !r.Supported || !k.sys.Can(system.CanReleaseUpgrade),
 				func() { confirm.Set(true) }))
 	default:
-		rows = append(rows, value("New Release", "None"))
+		rows = append(rows, value(k.tr(txtNewRelease), k.tr(txtNone)))
 	}
 	if confirm.Get() {
 		rows = []gift.View{
-			ui.Row("Upgrade to " + r.Name + "?").Subtitle("It takes long, and the device restarts when it is done. Do not switch it off meanwhile."),
-			action("Upgrade", false, false, func() {
+			ui.Row(k.trv(txtUpgradeAsk, i18n.String("name", r.Name))).Subtitle(k.tr(txtUpgradeDetail)),
+			action("upgrade", k.tr(txtUpgrade), false, false, func() {
 				confirm.Set(false)
 				busy.Set(true)
-				msg.Set("Upgrading… This takes a long time.")
+				msg.Set(k.tr(txtUpgrading))
 				k.do(background(func(ctx context.Context) error { return k.sys.UpgradeRelease(ctx, nil) }), func(err error) {
 					busy.Set(false)
 					if err != nil {
-						msg.Set(errText(err))
+						msg.Set(k.errText(err))
 						return
 					}
-					msg.Set("The upgrade is done; restart the device.")
+					msg.Set(k.tr(txtUpgradeDone))
 				})
 			}),
-			action("Cancel", false, false, func() { confirm.Set(false) }),
+			action("cancel", k.tr(txtCancel), false, false, func() { confirm.Set(false) }),
 		}
 	}
-	return ui.VStack(section("Release Upgrade", r.Note, rows...), status(msg.Get(), false)).Gap(6)
+	return ui.VStack(section(k.tr(txtReleaseUpgrade), k.systemText(r.Note), rows...), status(msg.Get(), false)).Gap(6)
 }
 
 func (k *Kiosk) startupPage(ctx *gift.Context, n *navigator, _ string) gift.View {
@@ -261,7 +262,7 @@ func (k *Kiosk) startupPage(ctx *gift.Context, n *navigator, _ string) gift.View
 			busy.Set(true)
 			k.do(background(func(ctx context.Context) error { return k.setBoot(ctx, b, now) }), func(err error) {
 				busy.Set(false)
-				msg.Set(errText(err))
+				msg.Set(k.errText(err))
 				st.reload()
 			})
 		}
@@ -274,41 +275,41 @@ func (k *Kiosk) startupPage(ctx *gift.Context, n *navigator, _ string) gift.View
 	}
 	var kids []gift.View
 	if s.Installed {
-		kids = append(kids, section("Start Into", "",
-			ui.Row(k.cfg.Title).Subtitle("Full screen, as the kiosk of this device").Accessory(check(s.Boot == system.BootKiosk)).
+		kids = append(kids, section(k.tr(txtStartInto), "",
+			ui.Row(k.cfg.Title).Subtitle(k.tr(txtFullScreen)).Accessory(check(s.Boot == system.BootKiosk)).
 				Disabled(!k.canInstall() || busy.Get()).OnTap(setBoot(system.BootKiosk, false)).Key("kiosk.boot.kiosk"),
-			ui.Row("Desktop").Subtitle("The desktop of "+k.sys.Platform().Name).Accessory(check(s.Boot == system.BootDesktop)).
+			ui.Row(k.tr(txtDesktop)).Subtitle(k.trv(txtDesktopOf, i18n.String("name", k.sys.Platform().Name))).Accessory(check(s.Boot == system.BootDesktop)).
 				Disabled(!k.canInstall() || busy.Get() || !s.Desktop).OnTap(setBoot(system.BootDesktop, false)).Key("kiosk.boot.desktop"),
 		))
 		if s.Kiosk {
-			kids = append(kids, section("", "Ends the kiosk and starts the desktop now. The setting above decides what the device starts into the next time.",
-				action("Switch to the Desktop Now", false, !k.canInstall() || !s.Desktop || busy.Get(), setBoot(system.BootDesktop, true))))
+			kids = append(kids, section("", k.tr(txtToDesktopNote),
+				action("desktop", k.tr(txtToDesktop), false, !k.canInstall() || !s.Desktop || busy.Get(), setBoot(system.BootDesktop, true))))
 		} else {
-			kids = append(kids, section("", "Ends the desktop and starts the kiosk now.",
-				action("Start the Kiosk Now", false, !k.canInstall() || busy.Get(), setBoot(system.BootKiosk, true))))
+			kids = append(kids, section("", k.tr(txtToKioskNote),
+				action("kiosk", k.tr(txtToKiosk), false, !k.canInstall() || busy.Get(), setBoot(system.BootKiosk, true))))
 		}
-		kids = append(kids, section("Installed", "", value("Program", s.Executable)))
+		kids = append(kids, section(k.tr(txtInstalled), "", value(k.tr(txtProgram), s.Executable)))
 	} else {
-		footer := fmt.Sprintf("Copies %s to /usr/local/bin and starts it full screen, as root, every time the device starts, in the place of the desktop. Nothing else is changed, and the desktop can be chosen here again.", k.cfg.Title)
+		footer := k.trv(txtInstallNote, i18n.String("title", k.cfg.Title))
 		install := func() {
 			busy.Set(true)
-			msg.Set("Installing…")
+			msg.Set(k.tr(txtInstalling))
 			go func() {
 				err := k.install(context.Background())
 				k.post(func() {
 					busy.Set(false)
-					msg.Set(errText(err))
+					msg.Set(k.errText(err))
 					if err == nil {
-						msg.Set("Installed. The device starts into the kiosk from now on.")
+						msg.Set(k.tr(txtInstalledNow))
 					}
 					st.reload()
 				})
 			}()
 		}
-		kids = append(kids, section("Kiosk", footer,
-			action("Install as Kiosk", false, busy.Get() || !k.canInstall(), install)))
+		kids = append(kids, section(k.tr(txtKiosk), footer,
+			action("install", k.tr(txtInstallKiosk), false, busy.Get() || !k.canInstall(), install)))
 		if !k.canInstall() {
-			kids = append(kids, status("Installing needs Linux with systemd; macOS is only viewed.", false))
+			kids = append(kids, status(k.tr(txtNeedsLinux), false))
 		}
 	}
 	kids = append(kids, status(msg.Get(), false))
@@ -323,19 +324,19 @@ func (k *Kiosk) passcodePage(ctx *gift.Context, n *navigator, _ string) gift.Vie
 	ctx.Read(msg)
 	ctx.Read(rev)
 	if k.cfg.PIN != "" {
-		return scroll(section("", "The passcode of this device is set by the program and cannot be changed here.",
-			value("Passcode", fmt.Sprintf("%d digits", len(k.cfg.PIN)))))
+		return scroll(section("", k.tr(txtPINFixed),
+			value(k.tr(txtPasscode), k.trv(txtDigits, i18n.Int("n", len(k.cfg.PIN))))))
 	}
 	has := k.store.digits("") > 0
 	var kids []gift.View
 	if has {
-		kids = append(kids, section("", "", action("Change Passcode", false, false, func() { setting.Set(true) }),
-			action("Turn Passcode Off", true, false, func() {
-				msg.Set(errText(k.store.setPIN("")))
+		kids = append(kids, section("", "", action("change-pin", k.tr(txtChangePIN), false, false, func() { setting.Set(true) }),
+			action("pin-off", k.tr(txtPINOff), true, false, func() {
+				msg.Set(k.errText(k.store.setPIN("")))
 				rev.Set(rev.Get() + 1)
 			})))
 		prot := k.store.protects()
-		toggle := func(label string, a Area) gift.View {
+		toggle := func(key, label string, a Area) gift.View {
 			return ui.Row(label).Accessory(ui.Toggle(prot&a != 0, func(on bool) {
 				p := k.store.protects()
 				if on {
@@ -346,19 +347,19 @@ func (k *Kiosk) passcodePage(ctx *gift.Context, n *navigator, _ string) gift.Vie
 				if p == 0 {
 					p = AreaSettings
 				}
-				msg.Set(errText(k.store.setProtects(p)))
+				msg.Set(k.errText(k.store.setProtects(p)))
 				rev.Set(rev.Get() + 1)
-			}).Key("kiosk.protect." + label))
+			}).Key("kiosk.protect." + key))
 		}
-		rows := []gift.View{toggle("Settings", AreaSettings), toggle("Network", AreaNetwork),
-			toggle("Software Update", AreaUpdates), toggle("System", AreaSystem)}
-		if len(k.cfg.Pages) > 0 {
-			rows = append(rows, toggle(k.cfg.Title, AreaApp))
+		rows := []gift.View{toggle("settings", k.tr(txtSettings), AreaSettings), toggle("network", k.tr(txtNetwork), AreaNetwork),
+			toggle("updates", k.tr(txtSoftwareUpdate), AreaUpdates), toggle("system", k.tr(txtSystem), AreaSystem)}
+		if len(k.cfg.Pages) > 0 || k.protectsApps() {
+			rows = append(rows, toggle("app", k.cfg.Title, AreaApp))
 		}
-		kids = append(kids, section("Require Passcode For", "Settings asks for the passcode before anything opens; the others ask before their pages.", rows...))
+		kids = append(kids, section(k.tr(txtRequirePIN), k.tr(txtRequireFooter), rows...))
 	} else {
-		kids = append(kids, section("", "A passcode keeps the settings from guests. After four wrong attempts it waits, longer each time.",
-			action("Turn Passcode On", false, false, func() { setting.Set(true) })))
+		kids = append(kids, section("", k.tr(txtPINFooter),
+			action("pin-on", k.tr(txtPINOn), false, false, func() { setting.Set(true) })))
 	}
 	kids = append(kids, status(msg.Get(), true))
 	page := scroll(kids...)
@@ -369,7 +370,7 @@ func (k *Kiosk) passcodePage(ctx *gift.Context, n *navigator, _ string) gift.Vie
 		return k.pinSetup(ctx, func(pin string) {
 			setting.Set(false)
 			if pin != "" {
-				msg.Set(errText(k.store.setPIN(pin)))
+				msg.Set(k.errText(k.store.setPIN(pin)))
 			}
 			rev.Set(rev.Get() + 1)
 		})

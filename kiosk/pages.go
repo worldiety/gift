@@ -2,12 +2,14 @@ package kiosk
 
 import (
 	"context"
-	"fmt"
 	"io/fs"
 	"math"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/worldiety/i18n"
+	"github.com/worldiety/i18n/date"
 
 	"github.com/worldiety/gift"
 	"github.com/worldiety/gift/geom"
@@ -32,8 +34,8 @@ func status(msg string, bad bool) gift.View {
 }
 
 // action is a row that runs something, in the colour of a link, or red when
-// it destroys.
-func action(title string, destructive, disabled bool, fn func()) gift.View {
+// it destroys; key names it kiosk.action.<key> whatever the language.
+func action(key, title string, destructive, disabled bool, fn func()) gift.View {
 	fg := ui.ColorAccent
 	if destructive {
 		fg = ui.ColorDanger
@@ -42,38 +44,40 @@ func action(title string, destructive, disabled bool, fn func()) gift.View {
 		fg = ui.ColorSecondaryLabel
 		fn = nil
 	}
-	r := ui.Row("").Accessory(ui.Text(title).FontSize(17).Foreground(fg)).Key("kiosk.action." + title)
+	r := ui.Row("").Accessory(ui.Text(title).FontSize(17).Foreground(fg)).Key("kiosk.action." + key)
 	if fn != nil {
 		r = r.OnTap(fn)
 	}
 	return r
 }
 
-func byteSize(n uint64) string {
+// byteSize is a size of storage, with its decimal separator in the
+// language of the kiosk.
+func (k *Kiosk) byteSize(n uint64) string {
 	switch {
 	case n >= 1<<40:
-		return fmt.Sprintf("%.1f TB", float64(n)/(1<<40))
+		return k.number(float64(n)/(1<<40), 1) + " TB"
 	case n >= 1<<30:
-		return fmt.Sprintf("%.1f GB", float64(n)/(1<<30))
+		return k.number(float64(n)/(1<<30), 1) + " GB"
 	case n >= 1<<20:
-		return fmt.Sprintf("%.0f MB", float64(n)/(1<<20))
+		return k.number(float64(n)/(1<<20), 0) + " MB"
 	case n >= 1<<10:
-		return fmt.Sprintf("%.0f KB", float64(n)/(1<<10))
+		return k.number(float64(n)/(1<<10), 0) + " KB"
 	}
-	return fmt.Sprintf("%d bytes", n)
+	return k.trv(txtBytes, i18n.Int("n", int(n)))
 }
 
-func uptime(d time.Duration) string {
+func (k *Kiosk) uptime(d time.Duration) string {
 	days := int(d / (24 * time.Hour))
 	h := int(d/time.Hour) % 24
 	m := int(d/time.Minute) % 60
 	switch {
 	case days > 0:
-		return fmt.Sprintf("%d d %d h", days, h)
+		return k.trv(txtUptimeDays, i18n.Int("d", days), i18n.Int("h", h))
 	case h > 0:
-		return fmt.Sprintf("%d h %d min", h, m)
+		return k.trv(txtUptimeHours, i18n.Int("h", h), i18n.Int("m", m))
 	}
-	return fmt.Sprintf("%d min", m)
+	return k.trv(txtUptimeMinutes, i18n.Int("m", m))
 }
 
 func (k *Kiosk) aboutPage(ctx *gift.Context, n *navigator, _ string) gift.View {
@@ -81,47 +85,47 @@ func (k *Kiosk) aboutPage(ctx *gift.Context, n *navigator, _ string) gift.View {
 	st := use(ctx, k, "storage", k.sys.Storage)
 	ifs := use(ctx, k, "ifaces", k.sys.Interfaces)
 	in := info.val
-	name := ui.Row("Name").Value(in.Hostname).Key("kiosk.row.name")
+	name := ui.Row(k.tr(txtName)).Value(in.Hostname).Key("kiosk.row.name")
 	if k.sys.Can(system.CanHostname) {
 		name = name.Chevron(outline.AngleRight).OnTap(func() { n.push("name") })
 	}
 	rows := []gift.View{
-		value("Operating System", in.OS),
-		value("Kernel", in.Kernel),
-		value("Model", in.Model),
+		value(k.tr(txtOperatingSystem), in.OS),
+		value(k.tr(txtKernel), in.Kernel),
+		value(k.tr(txtModel), in.Model),
 	}
 	if in.Serial != "" {
-		rows = append(rows, value("Serial Number", in.Serial))
+		rows = append(rows, value(k.tr(txtSerial), in.Serial))
 	}
 	cpu := in.CPU
 	if in.Cores > 0 {
-		cpu = strings.TrimSpace(fmt.Sprintf("%s, %d cores", cpu, in.Cores))
+		cpu = strings.TrimSpace(k.trv(txtCores, i18n.String("cpu", cpu), i18n.Int("n", in.Cores)))
 	}
-	rows = append(rows, value("Processor", cpu), value("Memory", byteSize(in.Memory)))
+	rows = append(rows, value(k.tr(txtProcessor), cpu), value(k.tr(txtMemory), k.byteSize(in.Memory)))
 	if len(st.val.Volumes) > 0 {
 		v := st.val.Volumes[0]
-		rows = append(rows, value("Capacity", byteSize(v.Total)), value("Available", byteSize(v.Free)))
+		rows = append(rows, value(k.tr(txtCapacity), k.byteSize(v.Total)), value(k.tr(txtAvailable), k.byteSize(v.Free)))
 	}
-	rows = append(rows, value("Uptime", uptime(in.Uptime)))
+	rows = append(rows, value(k.tr(txtUptime), k.uptime(in.Uptime)))
 	if !math.IsNaN(in.Temperature) && in.Temperature != 0 {
-		rows = append(rows, value("Temperature", fmt.Sprintf("%.0f °C", in.Temperature)))
+		rows = append(rows, value(k.tr(txtTemperature), k.number(in.Temperature, 0)+" °C"))
 	}
 	if in.Undervoltage {
-		rows = append(rows, value("Power Supply", "Undervoltage since start"))
+		rows = append(rows, value(k.tr(txtPowerSupply), k.tr(txtUndervoltage)))
 	} else if in.Throttled {
-		rows = append(rows, value("Processor Speed", "Throttled since start"))
+		rows = append(rows, value(k.tr(txtProcessorSpeed), k.tr(txtThrottled)))
 	}
 	var net []gift.View
 	for _, i := range ifs.val {
-		label := "Ethernet"
+		label := k.tr(txtEthernet)
 		if i.Kind == system.Wifi {
-			label = "Wi-Fi"
+			label = k.tr(txtWifi)
 		}
 		if i.MAC != "" {
-			net = append(net, value(label+" Address", i.MAC))
+			net = append(net, value(k.trv(txtMACAddress, i18n.String("iface", label)), i.MAC))
 		}
 		if i.Addr.Address.IsValid() {
-			net = append(net, value(label+" IP Address", i.Addr.Address.Addr().String()))
+			net = append(net, value(k.trv(txtIPAddressOf, i18n.String("iface", label)), i.Addr.Address.Addr().String()))
 		}
 	}
 	kids := []gift.View{
@@ -129,9 +133,9 @@ func (k *Kiosk) aboutPage(ctx *gift.Context, n *navigator, _ string) gift.View {
 		section("", "", rows...),
 	}
 	if len(net) > 0 {
-		kids = append(kids, section("Network", "", net...))
+		kids = append(kids, section(k.tr(txtNetwork), "", net...))
 	}
-	kids = append(kids, section("Program", "", value(k.cfg.Title, k.cfg.Version), value("Data", k.cfg.DataDir)))
+	kids = append(kids, section(k.tr(txtProgram), "", value(k.cfg.Title, k.cfg.Version), value(k.tr(txtData), k.cfg.DataDir)))
 	return scroll(kids...)
 }
 
@@ -147,19 +151,19 @@ func (k *Kiosk) namePage(ctx *gift.Context, n *navigator, _ string) gift.View {
 		name := strings.TrimSpace(ed.Text())
 		k.do(background(func(ctx context.Context) error { return k.sys.SetHostname(ctx, name) }), func(err error) {
 			if err != nil {
-				msg.Set(errText(err))
+				msg.Set(k.errText(err))
 				return
 			}
 			n.pop()
 		})
 	}
 	return scroll(
-		section("", "The name of the device on the network: letters, digits and hyphens.",
-			ui.TextField(ed).Placeholder("Name").OnSubmit(func(string) { save() }).
+		section("", k.tr(txtNameFooter),
+			ui.TextField(ed).Placeholder(k.tr(txtName)).OnSubmit(func(string) { save() }).
 				Border(ui.Border{Width: 1, Color: ui.ColorClear}).Background(ui.ColorClear).Key("kiosk.name.field"),
 		),
 		status(msg.Get(), true),
-		section("", "", action("Save", false, false, save)),
+		section("", "", action("save", k.tr(txtSave), false, false, save)),
 	)
 }
 
@@ -181,7 +185,7 @@ func (k *Kiosk) generalPage(ctx *gift.Context, n *navigator, _ string) gift.View
 	run := func(what string, fn func(context.Context) error) func() {
 		return func() {
 			confirm.Set("")
-			k.do(background(fn), func(err error) { msg.Set(errText(err)) })
+			k.do(background(fn), func(err error) { msg.Set(k.errText(err)) })
 			msg.Set(what)
 		}
 	}
@@ -189,21 +193,21 @@ func (k *Kiosk) generalPage(ctx *gift.Context, n *navigator, _ string) gift.View
 		section("", "", rows...),
 		section("", "", rows2...),
 		section("", "",
-			action("Restart", false, !power, func() { confirm.Set("restart") }),
-			action("Shut Down", true, !power, func() { confirm.Set("shutdown") }),
+			action("restart", k.tr(txtRestart), false, !power, func() { confirm.Set("restart") }),
+			action("shutdown", k.tr(txtShutDown), true, !power, func() { confirm.Set("shutdown") }),
 		),
 		status(msg.Get(), false),
 	)
 	var alert gift.View = ui.Box()
 	switch confirm.Get() {
 	case "restart":
-		alert = ui.Alert("Restart the device?", "The program is closed and starts again with the device.",
-			ui.AlertCancel("Cancel", func() { confirm.Set("") }),
-			ui.AlertAction("Restart", run("Restarting…", k.sys.Reboot)))
+		alert = ui.Alert(k.tr(txtRestartAsk), k.tr(txtRestartDetail),
+			ui.AlertCancel(k.tr(txtCancel), func() { confirm.Set("") }),
+			ui.AlertAction(k.tr(txtRestart), run(k.tr(txtRestarting), k.sys.Reboot)))
 	case "shutdown":
-		alert = ui.Alert("Shut down the device?", "It stays off until its power is switched off and on again.",
-			ui.AlertCancel("Cancel", func() { confirm.Set("") }),
-			ui.AlertDestructive("Shut Down", run("Shutting down…", k.sys.PowerOff)))
+		alert = ui.Alert(k.tr(txtShutDownAsk), k.tr(txtShutDownDetail),
+			ui.AlertCancel(k.tr(txtCancel), func() { confirm.Set("") }),
+			ui.AlertDestructive(k.tr(txtShutDown), run(k.tr(txtShuttingDown), k.sys.PowerOff)))
 	}
 	return ui.Modal(page, alert).Presented(confirm.Get() != "").OnDismiss(func() { confirm.Set("") })
 }
@@ -219,7 +223,7 @@ func (k *Kiosk) storagePage(ctx *gift.Context, n *navigator, _ string) gift.View
 		return scroll(ui.ProgressBar(0).Indeterminate().Key("kiosk.loading"))
 	}
 	if st.err != nil {
-		return scroll(status(errText(st.err), true))
+		return scroll(status(k.errText(st.err), true))
 	}
 	s := st.val
 	var kids []gift.View
@@ -239,23 +243,23 @@ func (k *Kiosk) storagePage(ctx *gift.Context, n *navigator, _ string) gift.View
 			w := float32(float64(u.Bytes) / float64(max(v.Total, 1)))
 			bar = append(bar, ui.Box().Frame(geom.Unbounded(), 14).Background(colors[i%len(colors)]).Flex(max(w, 0.002)))
 			legend = append(legend, ui.HStack(ui.Box().Frame(10, 10).CornerRadius(5).Background(colors[i%len(colors)]),
-				ui.Text(u.Name).FontSize(13).Foreground(ui.ColorSecondaryLabel)).Gap(6).Align(geom.Center))
+				ui.Text(k.systemText(u.Name)).FontSize(13).Foreground(ui.ColorSecondaryLabel)).Gap(6).Align(geom.Center))
 		}
 		if free := float32(float64(v.Free) / float64(max(v.Total, 1))); free > 0 {
 			bar = append(bar, ui.Box().Frame(geom.Unbounded(), 14).Background(ui.ColorControl).Flex(free))
 		}
 		head := ui.VStack(
 			ui.HStack(ui.Text(v.Path).FontSize(17), ui.Spacer(),
-				ui.Text(fmt.Sprintf("%s of %s used", byteSize(v.Total-v.Free), byteSize(v.Total))).FontSize(15).Foreground(ui.ColorSecondaryLabel)),
+				ui.Text(k.trv(txtUsedOf, i18n.String("used", k.byteSize(v.Total-v.Free)), i18n.String("total", k.byteSize(v.Total)))).FontSize(15).Foreground(ui.ColorSecondaryLabel)),
 			ui.HStack(bar...).Gap(0).CornerRadius(4).Clip(true),
 			ui.HStack(legend...).Gap(14),
 		).Gap(10).Padding(16).Background(ui.ColorSurface).CornerRadius(10)
 		kids = append(kids, head)
 		var rows []gift.View
 		for _, u := range usage {
-			rows = append(rows, value(u.Name, byteSize(uint64(u.Bytes))))
+			rows = append(rows, value(k.systemText(u.Name), k.byteSize(uint64(u.Bytes))))
 		}
-		rows = append(rows, value("Free", byteSize(v.Free)))
+		rows = append(rows, value(k.tr(txtFree), k.byteSize(v.Free)))
 		kids = append(kids, section("", "", rows...))
 	}
 	clean := func() {
@@ -263,30 +267,30 @@ func (k *Kiosk) storagePage(ctx *gift.Context, n *navigator, _ string) gift.View
 		k.do(background(func(ctx context.Context) error {
 			freed, err := k.sys.CleanTemporary(ctx)
 			if err == nil {
-				k.post(func() { msg.Set("Freed " + byteSize(uint64(freed)) + ".") })
+				k.post(func() { msg.Set(k.trv(txtFreed, i18n.String("size", k.byteSize(uint64(freed))))) })
 			}
 			return err
 		}), func(err error) {
 			busy.Set(false)
 			if err != nil {
-				msg.Set(errText(err))
+				msg.Set(k.errText(err))
 			}
 			st.reload()
 		})
 	}
-	label := "Clean Up Temporary Files"
+	label := k.tr(txtCleanUp)
 	if busy.Get() {
-		label = "Cleaning Up…"
+		label = k.tr(txtCleaningUp)
 	}
-	kids = append(kids, section("", fmt.Sprintf("Downloaded packages, old logs and expired temporary files: about %s.", byteSize(uint64(s.Cleanable))),
-		action(label, false, busy.Get() || !k.sys.Can(system.CanClean), clean)))
+	kids = append(kids, section("", k.trv(txtCleanFooter, i18n.String("size", k.byteSize(uint64(s.Cleanable)))),
+		action("clean", label, false, busy.Get() || !k.sys.Can(system.CanClean), clean)))
 	kids = append(kids, status(msg.Get(), false))
 	if len(s.Volumes) > 1 {
 		var rows []gift.View
 		for _, v := range s.Volumes[1:] {
-			rows = append(rows, value(v.Path, fmt.Sprintf("%s free of %s", byteSize(v.Free), byteSize(v.Total))))
+			rows = append(rows, value(v.Path, k.trv(txtFreeOf, i18n.String("free", k.byteSize(v.Free)), i18n.String("total", k.byteSize(v.Total)))))
 		}
-		kids = append(kids, section("Other Volumes", "", rows...))
+		kids = append(kids, section(k.tr(txtOtherVolumes), "", rows...))
 	}
 	return scroll(kids...)
 }
@@ -311,17 +315,17 @@ func (k *Kiosk) dateTimePage(ctx *gift.Context, n *navigator, _ string) gift.Vie
 	ctx.Read(msg)
 	c := clock.val
 	can := k.sys.Can(system.CanClock)
-	ntp := ui.Row("Set Automatically").Accessory(ui.Toggle(c.NTP, func(on bool) {
+	ntp := ui.Row(k.tr(txtSetAutomatically)).Accessory(ui.Toggle(c.NTP, func(on bool) {
 		k.do(background(func(ctx context.Context) error { return k.sys.SetNTP(ctx, on) }), func(err error) {
-			msg.Set(errText(err))
+			msg.Set(k.errText(err))
 			clock.reload()
 		})
 	}).Disabled(!can).Key("kiosk.ntp"))
-	sync := "No"
+	sync := k.tr(txtNo)
 	if c.Synchronized {
-		sync = "Yes"
+		sync = k.tr(txtYes)
 	}
-	zone := ui.Row("Time Zone").Value(c.Zone).Key("kiosk.row.zone")
+	zone := ui.Row(k.tr(txtTimeZone)).Value(c.Zone).Key("kiosk.row.zone")
 	if can {
 		zone = zone.Chevron(outline.AngleRight).OnTap(func() { n.push("zone") })
 	}
@@ -330,9 +334,8 @@ func (k *Kiosk) dateTimePage(ctx *gift.Context, n *navigator, _ string) gift.Vie
 		now = now.In(loc)
 	}
 	return scroll(
-		section("", "The clock is set from time servers on the network. A device without a clock of its own starts with the last time it saved until it reaches one.",
-			ntp, value("Synchronized", sync)),
-		section("", "", zone, value("Time", now.Format("2 Jan 2006, 15:04"))),
+		section("", k.tr(txtClockFooter), ntp, value(k.tr(txtSynchronized), sync)),
+		section("", "", zone, value(k.tr(txtTime), date.Format(k.lang, date.TimeMinute, now))),
 		status(msg.Get(), true),
 	)
 }
@@ -366,7 +369,7 @@ func (k *Kiosk) zonePage(ctx *gift.Context, n *navigator, _ string) gift.View {
 		}
 	}
 	return scroll(
-		ui.SearchField(q).Placeholder("Search").Bind(query.Binding()).Key("kiosk.zone.search"),
+		ui.SearchField(q).Placeholder(k.tr(txtSearch)).Bind(query.Binding()).Key("kiosk.zone.search"),
 		section("", "", rows...),
 	)
 }
@@ -379,17 +382,17 @@ func (k *Kiosk) displayPage(ctx *gift.Context, n *navigator, _ string) gift.View
 	ctx.Read(appearance)
 	d := disp.val
 	var kids []gift.View
-	modes := []string{"Light", "Dark"}
+	modes := []string{k.tr(txtLight), k.tr(txtDark)}
 	sel := 0
 	if appearance.Get() == "dark" {
 		sel = 1
 	}
-	kids = append(kids, section("Appearance", "", ui.Row("").Accessory(
+	kids = append(kids, section(k.tr(txtAppearance), "", ui.Row("").Accessory(
 		ui.SegmentedControl(sel, modes, func(i int) {
-			k.setAppearance(strings.ToLower(modes[i]))
+			k.setAppearance([]string{"light", "dark"}[i])
 		}).Flex(1).Key("kiosk.appearance"))))
 	if d.HasBrightness {
-		kids = append(kids, section("Brightness", "", ui.Row("").Accessory(
+		kids = append(kids, section(k.tr(txtBrightness), "", ui.Row("").Accessory(
 			ui.HStack(ui.Icon(outline.Sun).Size(16).Foreground(ui.ColorSecondaryLabel),
 				ui.Slider(d.Brightness, func(v float64) {
 					d.Brightness = v
@@ -402,11 +405,11 @@ func (k *Kiosk) displayPage(ctx *gift.Context, n *navigator, _ string) gift.View
 	if d.Output != "" {
 		labels := []string{"0°", "90°", "180°", "270°"}
 		cur := int(d.Rotation / 90)
-		kids = append(kids, section("Rotation", fmt.Sprintf("%s, %d × %d pixels", d.Output, d.Width, d.Height)+diagonal(d),
+		kids = append(kids, section(k.tr(txtRotation), k.trv(txtScreenSize, i18n.String("output", d.Output), i18n.Int("w", d.Width), i18n.Int("h", d.Height))+k.diagonal(d),
 			ui.Row("").Accessory(ui.SegmentedControl(cur, labels, func(i int) {
 				r := system.Rotation(i * 90)
 				k.do(background(func(ctx context.Context) error { return k.sys.SetRotation(ctx, r) }), func(err error) {
-					msg.Set(errText(err))
+					msg.Set(k.errText(err))
 					disp.reload()
 				})
 			}).Disabled(!k.sys.Can(system.CanRotation)).Flex(1).Key("kiosk.rotation"))))
@@ -418,9 +421,9 @@ func (k *Kiosk) displayPage(ctx *gift.Context, n *navigator, _ string) gift.View
 	return scroll(kids...)
 }
 
-func diagonal(d system.Display) string {
+func (k *Kiosk) diagonal(d system.Display) string {
 	if in := d.Diagonal(); in > 0 {
-		return fmt.Sprintf(", %.1f inches", in)
+		return k.trv(txtInches, i18n.String("in", k.number(in, 1)))
 	}
 	return ""
 }

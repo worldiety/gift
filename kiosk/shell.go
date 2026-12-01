@@ -2,6 +2,7 @@ package kiosk
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -43,6 +44,10 @@ func (k *Kiosk) View(ctx *gift.Context) gift.View {
 	f.asking = ctx.State("kiosk.asking", "")
 	f.appearance = ctx.State("kiosk.appearance", k.store.appearance())
 	f.tick = ctx.State("kiosk.tick", 0)
+	f.guided = ctx.State("kiosk.guided", guidedState{app: -1})
+	f.ending = ctx.State("kiosk.ending", false)
+	guided := ctx.Read(f.guided)
+	ending := ctx.Read(f.ending)
 	class := ctx.State("kiosk.class", Regular)
 	f.class = class
 	front := ctx.Read(f.front)
@@ -64,6 +69,9 @@ func (k *Kiosk) View(ctx *gift.Context) gift.View {
 	}
 	m := metricsOf(sc)
 
+	if guided.app >= 0 {
+		return k.guidedView(guided, ending, asking, class, m)
+	}
 	kids := []gift.View{
 		fill{gift.Component("kiosk.wallpaper", k.wallpaper)},
 		fill{ui.VStack(
@@ -82,40 +90,116 @@ func (k *Kiosk) View(ctx *gift.Context) gift.View {
 	}
 	kids = append(kids,
 		fill{ui.VStack(gift.Component("kiosk.status", func(ctx *gift.Context) gift.View {
-			return k.statusBar(ctx, m, front >= 0)
+			return k.statusBar(ctx, m, front >= 0 && front < len(k.cfg.Apps) && k.cfg.Apps[front].Dark)
 		}), ui.Spacer()).Gap(0)},
 	)
-	if front >= 0 {
-		kids = append(kids, fill{ui.ZStack(homeBar{k: k, m: m}).Align(geom.Bottom)})
-	}
 	// Control Center is laid over all but the PIN; closed, it is the strip of
 	// the status bar that pulls it down.
 	kids = append(kids, pull{k: k, req: center, strip: m.status, m: m})
-	if asking != "" {
-		kids = append(kids, fill{gift.Component("kiosk.pin", func(ctx *gift.Context) gift.View {
-			return k.pinPrompt(ctx, func(ok bool) {
-				f.asking.Set("")
-				if !ok {
-					f.then = nil
-					return
-				}
-				f.unlocked.Set(true)
-				switch asking {
-				case openSettings:
-					k.front(k.settingsApp())
-				case unlockThen:
-					if fn := f.then; fn != nil {
-						f.then = nil
-						fn()
-					}
-				default:
-					f.path.Set(asking)
-				}
-			})
-		})})
-	}
+	kids = append(kids, k.pinLayer(asking)...)
 	body := sizer{class: class.Get(), set: class.Set, child: ui.ZStack(kids...).Align(geom.TopLeading)}
 	return ui.Window(body, ui.OnScreenKeyboard()).Align(geom.Bottom)
+}
+
+// guidedView is the kiosk in guided access: the app alone, the status bar
+// if it is kept, the corner that ends it, and the PIN or the question.
+func (k *Kiosk) guidedView(g guidedState, ending bool, asking string, class *gift.State[SizeClass], m metrics) gift.View {
+	top := float32(0)
+	if g.statusBar {
+		top = m.status
+	}
+	kids := []gift.View{fill{ui.VStack(
+		ui.Box().Frame(1, top),
+		fill{gift.Component(fmt.Sprintf("kiosk.guided.%d", g.app), func(ctx *gift.Context) gift.View {
+			return k.cfg.Apps[g.app].View(ctx, k)
+		})},
+	).Gap(0).Background(ui.ColorBackground)}}
+	if g.statusBar {
+		kids = append(kids, fill{ui.VStack(gift.Component("kiosk.status", func(ctx *gift.Context) gift.View {
+			return k.statusBar(ctx, m, k.cfg.Apps[g.app].Dark)
+		}), ui.Spacer()).Gap(0)})
+	}
+	kids = append(kids, tapGate{taps: 5, within: 2 * time.Second, onOpen: k.askEndGuided})
+	kids = append(kids, k.pinLayer(asking)...)
+	body := ui.ZStack(kids...).Align(geom.TopLeading)
+	if ending {
+		f := k.nav
+		alert := ui.Alert(k.tr(txtEndGuided), k.tr(txtEndGuidedDetail),
+			ui.AlertCancel(k.tr(txtCancel), func() { f.ending.Set(false) }),
+			ui.AlertAction(k.tr(txtEnd), k.EndGuidedAccess))
+		body = ui.ZStack(fill{ui.Modal(body, alert).Presented(true).OnDismiss(func() { f.ending.Set(false) })})
+	}
+	return ui.Window(sizer{class: class.Get(), set: class.Set, child: body}, ui.OnScreenKeyboard()).Align(geom.Bottom)
+}
+
+// pinLayer is the PIN over everything while it is asked for.
+func (k *Kiosk) pinLayer(asking string) []gift.View {
+	f := k.nav
+	if asking == "" {
+		return nil
+	}
+	return []gift.View{fill{gift.Component("kiosk.pin", func(ctx *gift.Context) gift.View {
+		return k.pinPrompt(ctx, func(ok bool) {
+			f.asking.Set("")
+			if !ok {
+				f.then = nil
+				return
+			}
+			f.unlocked.Set(true)
+			switch asking {
+			case openSettings:
+				k.front(k.settingsApp())
+			case unlockThen:
+				if fn := f.then; fn != nil {
+					f.then = nil
+					fn()
+				}
+			default:
+				f.path.Set(asking)
+			}
+		})
+	})}}
+}
+
+// tapGate is the corner that ends guided access: taps times within a
+// moment in the top left corner, which a guest does not find.
+type tapGate struct {
+	taps   int
+	within time.Duration
+	onOpen func()
+}
+
+var tapGateType = gift.RegisterType("kiosk.tapGate")
+
+func (tapGate) ViewType() gift.TypeID { return tapGateType }
+
+func (t tapGate) Build(*gift.BuildContext) gift.Element {
+	n := &tapGateNode{t: t}
+	return gift.Element{Layouter: n, Interactor: n, Key: "kiosk.corner"}
+}
+
+type tapGateNode struct{ t tapGate }
+
+type tapGateState struct{ taps []time.Duration }
+
+func (n *tapGateNode) Layout(_ *gift.LayoutContext, c geom.Constraints) geom.Size {
+	return c.Constrain(geom.Sz(64, 64))
+}
+
+func (n *tapGateNode) HandleEvent(ctx *gift.EventContext, e gift.Event) bool {
+	if e.Kind != gift.EventPointerDown {
+		return e.Kind == gift.EventPointerUp
+	}
+	st := ctx.Retained[tapGateState]()
+	st.taps = append(st.taps, e.Time)
+	for len(st.taps) > 0 && e.Time-st.taps[0] > n.t.within {
+		st.taps = st.taps[1:]
+	}
+	if len(st.taps) >= n.t.taps {
+		st.taps = nil
+		n.t.onOpen()
+	}
+	return true
 }
 
 // unlockThen is what the PIN prompt asks for when it guards [frame.then].
@@ -205,7 +289,7 @@ func (k *Kiosk) settings(ctx *gift.Context, n *navigator, sc SizeClass) gift.Vie
 		})).Key(key + ":" + param)
 	}
 	if sc == Compact {
-		screens := []ui.ScreenSpec{ui.Screen("Settings", gift.Component("kiosk.list", func(ctx *gift.Context) gift.View {
+		screens := []ui.ScreenSpec{ui.Screen(k.tr(txtSettings), gift.Component("kiosk.list", func(ctx *gift.Context) gift.View {
 			return k.list(ctx, n, "")
 		})).Key("list")}
 		for _, s := range segs {
@@ -228,7 +312,7 @@ func (k *Kiosk) settings(ctx *gift.Context, n *navigator, sc SizeClass) gift.Vie
 		screens = append(screens, screen(s))
 	}
 	sidebar := ui.VStack(
-		ui.Text("Settings").FontSize(28).Font(bold()).PaddingInsets(geom.Insets{Left: 20, Top: 8, Bottom: 8}),
+		ui.Text(k.tr(txtSettings)).FontSize(28).Font(bold()).PaddingInsets(geom.Insets{Left: 20, Top: 8, Bottom: 8}),
 		gift.Component("kiosk.list", func(ctx *gift.Context) gift.View { return k.list(ctx, n, segs[0]) }),
 	).Gap(0).Frame(320, geom.Unbounded()).Background(ui.ColorBackground)
 	return ui.HStack(
@@ -264,18 +348,18 @@ func (k *Kiosk) list(ctx *gift.Context, n *navigator, selected string) gift.View
 			hasWifi = true
 			switch {
 			case !i.Enabled:
-				wifiValue = "Off"
+				wifiValue = k.tr(txtOff)
 			case i.SSID != "":
 				wifiValue = i.SSID
 			default:
-				wifiValue = "Not Connected"
+				wifiValue = k.tr(txtNotConnected)
 			}
 		case system.Ethernet:
 			hasEth = true
 			if i.State == system.Connected {
-				ethValue = "Connected"
+				ethValue = k.tr(txtConnected)
 			} else if ethValue == "" {
-				ethValue = "Not Connected"
+				ethValue = k.tr(txtNotConnected)
 			}
 		}
 	}
@@ -326,35 +410,35 @@ func (k *Kiosk) page(seg string) (page, bool) {
 	key, _, _ := strings.Cut(seg, ":")
 	switch key {
 	case "about":
-		return page{title: "About", icon: outline.InfoCircle, tint: tintGray, view: k.aboutPage}, true
+		return page{title: k.tr(txtAbout), icon: outline.InfoCircle, tint: tintGray, view: k.aboutPage}, true
 	case "name":
-		return page{title: "Name", area: AreaSystem, view: k.namePage}, true
+		return page{title: k.tr(txtName), area: AreaSystem, view: k.namePage}, true
 	case "wifi":
-		return page{title: "Wi-Fi", icon: wifiSymbol, tint: tintBlue, area: AreaNetwork, view: k.wifiPage}, true
+		return page{title: k.tr(txtWifi), icon: wifiSymbol, tint: tintBlue, area: AreaNetwork, view: k.wifiPage}, true
 	case "network":
-		return page{title: "Network", area: AreaNetwork, view: k.networkPage}, true
+		return page{title: k.tr(txtNetwork), area: AreaNetwork, view: k.networkPage}, true
 	case "join":
-		return page{title: "Other Network", area: AreaNetwork, view: k.joinPage}, true
+		return page{title: k.tr(txtOtherNetwork), area: AreaNetwork, view: k.joinPage}, true
 	case "ethernet":
-		return page{title: "Ethernet", icon: networkSymbol, tint: tintBlue, area: AreaNetwork, view: k.ethernetPage}, true
+		return page{title: k.tr(txtEthernet), icon: networkSymbol, tint: tintBlue, area: AreaNetwork, view: k.ethernetPage}, true
 	case "interface":
-		return page{title: "Interface", area: AreaNetwork, view: k.interfacePage}, true
+		return page{title: k.tr(txtInterface), area: AreaNetwork, view: k.interfacePage}, true
 	case "general":
-		return page{title: "General", icon: outline.Cog, tint: tintGray, view: k.generalPage}, true
+		return page{title: k.tr(txtGeneral), icon: outline.Cog, tint: tintGray, view: k.generalPage}, true
 	case "updates":
-		return page{title: "Software Update", icon: outline.Download, tint: tintGray, area: AreaUpdates, view: k.updatesPage}, true
+		return page{title: k.tr(txtSoftwareUpdate), icon: outline.Download, tint: tintGray, area: AreaUpdates, view: k.updatesPage}, true
 	case "storage":
-		return page{title: "Storage", icon: outline.Database, tint: tintGray, area: AreaSystem, view: k.storagePage}, true
+		return page{title: k.tr(txtStorage), icon: outline.Database, tint: tintGray, area: AreaSystem, view: k.storagePage}, true
 	case "datetime":
-		return page{title: "Date & Time", icon: outline.Clock, tint: tintBlue, area: AreaSystem, view: k.dateTimePage}, true
+		return page{title: k.tr(txtDateTime), icon: outline.Clock, tint: tintBlue, area: AreaSystem, view: k.dateTimePage}, true
 	case "zone":
-		return page{title: "Time Zone", area: AreaSystem, view: k.zonePage}, true
+		return page{title: k.tr(txtTimeZone), area: AreaSystem, view: k.zonePage}, true
 	case "startup":
-		return page{title: "Startup", icon: outline.Rocket, tint: tintIndigo, area: AreaSystem, view: k.startupPage}, true
+		return page{title: k.tr(txtStartup), icon: outline.Rocket, tint: tintIndigo, area: AreaSystem, view: k.startupPage}, true
 	case "display":
-		return page{title: "Display", icon: outline.Sun, tint: tintBlue, area: AreaSystem, view: k.displayPage}, true
+		return page{title: k.tr(txtDisplay), icon: outline.Sun, tint: tintBlue, area: AreaSystem, view: k.displayPage}, true
 	case "passcode":
-		return page{title: "Passcode", icon: outline.Lock, tint: tintRed, area: AreaSettings | AreaSystem, view: k.passcodePage}, true
+		return page{title: k.tr(txtPasscode), icon: outline.Lock, tint: tintRed, area: AreaSettings | AreaSystem, view: k.passcodePage}, true
 	}
 	if strings.HasPrefix(key, "app") && len(key) == 4 {
 		i := int(key[3] - 'a')

@@ -17,5 +17,8 @@ require (
 	github.com/ebitengine/hideconsole v1.0.0 // indirect
 	github.com/ebitengine/oto/v3 v3.5.0 // indirect
 	github.com/jfreymuth/pulse v0.1.3 // indirect
-	golang.org/x/sync v0.22.0 // indirect
+	github.com/worldiety/i18n v0.0.0-20260303170444-ecc6fa6bdd7a // indirect
+	github.com/worldiety/option v0.0.0-20251007074526-863facc0bc83 // indirect
+	golang.org/x/sync v0.24.0 // indirect
+	golang.org/x/text v0.43.0 // indirect
 )

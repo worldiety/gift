@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/text/language"
+
 	"github.com/worldiety/gift"
 	"github.com/worldiety/gift/font/inter"
 	"github.com/worldiety/gift/geom"
@@ -29,7 +31,8 @@ func newKiosk(t *testing.T, size geom.Size, edit func(*kiosk.Config)) *fixture {
 	sys := system.Simulated(0)
 	cfg := kiosk.Config{
 		Name: "werkbank", Title: "Werkbank", Version: "1.0.0", System: sys, DataDir: t.TempDir(),
-		Updates: kiosk.Updates{System: true},
+		Language: language.English,
+		Updates:  kiosk.Updates{System: true},
 		Home: func(ctx *gift.Context, k *kiosk.Kiosk) gift.View {
 			return ui.Text("the program").Key("program")
 		},
@@ -76,6 +79,27 @@ func (f *fixture) tap(t *testing.T, key string) {
 // the dock or Control Center coming down.
 func (f *fixture) settle() { f.h.AdvanceTicks(30, gifttest.FrameInterval) }
 
+// home taps the home bar at the bottom of the app in front.
+func (f *fixture) home() {
+	s := f.h.Size()
+	f.h.TapAt(geom.Pt(s.W/2, s.H-6))
+	f.settle()
+}
+
+// swipeUp drags a finger from the home bar up by dy, where it rests a
+// moment before it lifts.
+func (f *fixture) swipeUp(dy float32) {
+	s := f.h.Size()
+	f.h.FingerDown(1, geom.Pt(s.W/2, s.H-6))
+	for y := float32(20); y <= dy; y += 20 {
+		f.h.FingerMove(1, geom.Pt(s.W/2, s.H-6-y))
+		f.h.AdvanceTicks(1, gifttest.FrameInterval)
+	}
+	f.h.AdvanceTicks(8, gifttest.FrameInterval)
+	f.h.FingerUp(1, geom.Pt(s.W/2, s.H-6-dy))
+	f.settle()
+}
+
 func TestTheDockOpensTheSettingsBesideTheListAndTheHomeBarCloses(t *testing.T) {
 	f := newKiosk(t, geom.Sz(1100, 720), nil)
 	f.h.AssertExists(gifttest.ByKey("program"))
@@ -87,12 +111,10 @@ func TestTheDockOpensTheSettingsBesideTheListAndTheHomeBarCloses(t *testing.T) {
 	// the network the device is joined to.
 	f.until(t, "the current network", f.shows("kiosk.wifi.current"))
 	f.settle()
-	f.tap(t, "kiosk.homebar")
-	f.settle()
+	f.home()
 	if f.h.Find(gifttest.ByKey("kiosk.row.wifi")).IsVisible() {
 		t.Fatal("the settings are still in sight")
 	}
-	f.h.AssertNone(gifttest.ByKey("kiosk.homebar"))
 	f.h.AssertExists(gifttest.ByKey("program"))
 }
 
@@ -144,7 +166,7 @@ func TestAFixedAddressIsAppliedAndKeptOnlyWhenConfirmed(t *testing.T) {
 	set("kiosk.ip.ipaddress", "10.20.1.50")
 	set("kiosk.ip.subnetmask", "255.255.0.0")
 	set("kiosk.ip.router", "10.20.0.1")
-	f.tap(t, "kiosk.action.Apply")
+	f.tap(t, "kiosk.action.apply")
 	f.until(t, "the question to keep", func() bool { return f.h.Exists(gifttest.ByText("Keep")) })
 	ifs, _ := f.sys.Interfaces(context.Background())
 	if want := netip.MustParsePrefix("10.20.1.50/16"); ifs[0].Config.Address != want {
@@ -177,9 +199,9 @@ func TestSystemUpdatesAreListedAndInstalled(t *testing.T) {
 	f.tap(t, "kiosk.dock.settings")
 	f.tap(t, "kiosk.row.general")
 	f.tap(t, "kiosk.row.updates")
-	f.tap(t, "kiosk.action.Check for Updates")
+	f.tap(t, "kiosk.action.check")
 	f.until(t, "the packages", f.shows("kiosk.pkg.libc6"))
-	f.tap(t, "kiosk.action.Install 5 Updates")
+	f.tap(t, "kiosk.action.install")
 	f.until(t, "the updates installed", func() bool { return f.h.Exists(gifttest.ByText("The updates are installed.")) })
 }
 
@@ -250,8 +272,7 @@ func TestAnAppOpensFromTheDockAndKeepsWhatItShowed(t *testing.T) {
 	f.settle()
 	f.tap(t, "app.button")
 	f.tap(t, "app.button")
-	f.tap(t, "kiosk.homebar")
-	f.settle()
+	f.home()
 	if f.h.Find(gifttest.ByKey("app.button")).IsVisible() {
 		t.Fatal("the app is still in sight")
 	}
@@ -309,4 +330,83 @@ func TestAnAppGrowsWholeAtDensityTwo(t *testing.T) {
 	if !found {
 		t.Fatal("no app is growing")
 	}
+}
+
+// counterApp is an app that counts its taps.
+func counterApp(hidden bool) kiosk.App {
+	return kiosk.App{Title: "Counter", Hidden: hidden, View: func(ctx *gift.Context, k *kiosk.Kiosk) gift.View {
+		n := ctx.State("n", 0)
+		ctx.Read(n)
+		return ui.Button(ui.Text(fmt.Sprint(n.Get())), func() { n.Set(n.Get() + 1) }).Key("app.button")
+	}}
+}
+
+func TestAnAppFollowsTheHomeBarUpAndGoesBackShortOfIt(t *testing.T) {
+	f := newKiosk(t, geom.Sz(1100, 720), func(c *kiosk.Config) { c.Apps = []kiosk.App{counterApp(false)} })
+	f.tap(t, "kiosk.dock.0")
+	f.settle()
+	f.swipeUp(40)
+	if !f.h.Find(gifttest.ByKey("app.button")).IsVisible() {
+		t.Fatal("a short pull sent the app into the dock")
+	}
+	f.swipeUp(300)
+	if f.h.Find(gifttest.ByKey("app.button")).IsVisible() {
+		t.Fatal("a long pull left the app in front")
+	}
+	f.h.AssertExists(gifttest.ByKey("program"))
+}
+
+func TestGuidedAccessKeepsTheKioskOnAnAppUntilThePasscode(t *testing.T) {
+	f := newKiosk(t, geom.Sz(1100, 720), func(c *kiosk.Config) {
+		c.PIN = "1357"
+		c.Apps = []kiosk.App{counterApp(true)}
+	})
+	// A hidden app is not in the dock.
+	f.h.AssertNone(gifttest.ByKey("kiosk.dock.0"))
+	f.h.App().Post(func() { f.k.StartGuidedAccess(0, kiosk.GuidedAccess{}) })
+	f.settle()
+	f.until(t, "the app", f.shows("app.button"))
+	for _, key := range []string{"kiosk.dock", "program", "kiosk.pull"} {
+		f.h.AssertNone(gifttest.ByKey(key))
+	}
+	// Four taps in the corner are not enough, five ask for the passcode.
+	for range 4 {
+		f.h.TapAt(geom.Pt(20, 20))
+		f.h.AdvanceTicks(2, gifttest.FrameInterval)
+	}
+	f.h.AssertNone(gifttest.ByKey("kiosk.pin"))
+	f.h.TapAt(geom.Pt(20, 20))
+	f.until(t, "the passcode", f.shows("kiosk.pin"))
+	for _, d := range "1357" {
+		f.tap(t, "kiosk.pin."+string(d))
+	}
+	f.until(t, "the home screen", f.shows("program"))
+	if _, ok := f.k.GuidedApp(); ok {
+		t.Fatal("guided access did not end")
+	}
+}
+
+func TestGuidedAccessWithoutAPasscodeAsks(t *testing.T) {
+	f := newKiosk(t, geom.Sz(1100, 720), func(c *kiosk.Config) { c.Apps = []kiosk.App{counterApp(true)} })
+	f.h.App().Post(func() { f.k.StartGuidedAccess(0, kiosk.GuidedAccess{StatusBar: true}) })
+	f.settle()
+	f.until(t, "the status bar", f.shows("kiosk.clock"))
+	for range 5 {
+		f.h.TapAt(geom.Pt(20, 20))
+		f.h.AdvanceTicks(2, gifttest.FrameInterval)
+	}
+	f.until(t, "the question", func() bool { return f.h.Exists(gifttest.ByText("End")) })
+	f.h.First(gifttest.ByText("End")).Click()
+	f.until(t, "the home screen", f.shows("program"))
+}
+
+func TestTheKioskSpeaksGerman(t *testing.T) {
+	f := newKiosk(t, geom.Sz(1100, 720), func(c *kiosk.Config) { c.Language = language.German })
+	if f.k.Language() != language.German {
+		t.Fatalf("the language is %v", f.k.Language())
+	}
+	f.until(t, "the dock in German", func() bool { return f.h.Exists(gifttest.ByText("Einstellungen")) })
+	f.tap(t, "kiosk.dock.settings")
+	f.until(t, "the settings in German", func() bool { return f.h.Exists(gifttest.ByText("WLAN")) })
+	f.h.AssertExists(gifttest.ByText("Allgemein"))
 }

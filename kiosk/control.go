@@ -36,7 +36,7 @@ func (pull) ViewType() gift.TypeID { return pullType }
 
 func (p pull) Build(bc *gift.BuildContext) gift.Element {
 	n := &pullNode{p: p, scrim: ui.RGBA(8, 8, 12, 175)}
-	e := gift.Element{Key: "kiosk.pull", Label: "Control Center", Layouter: n, Painter: n, Interactor: n}
+	e := gift.Element{Key: "kiosk.pull", Label: p.k.tr(txtControlCenter), Layouter: n, Painter: n, Interactor: n}
 	if shown := p.k.nav.ccShown; shown != nil && shown.Get() {
 		e.Children = []gift.View{gift.Component("kiosk.cc", func(ctx *gift.Context) gift.View {
 			return p.k.controlCenter(ctx, p.m)
@@ -273,7 +273,7 @@ func (k *Kiosk) controlCenter(ctx *gift.Context, m metrics) gift.View {
 
 	clock := ui.VStack(
 		ui.Text(now.Format("15:04")).FontSize(map[bool]float32{true: 40, false: 56}[compact]).Font(bold()).Foreground(ccText),
-		ui.Text(now.Format("Monday, 2 January")).FontSize(15).Foreground(ccSubtext),
+		ui.Text(k.dateLong(now)).FontSize(15).Foreground(ccSubtext),
 	).Gap(0).Align(geom.Alignment{X: 0, Y: 0.5})
 
 	// The network: Wi-Fi switches on and off, Ethernet only tells; the
@@ -289,19 +289,19 @@ func (k *Kiosk) controlCenter(ctx *gift.Context, m metrics) gift.View {
 	}
 	var net []gift.View
 	if wifi != nil {
-		value := "Off"
+		value := k.tr(txtOff)
 		switch {
 		case wifi.Enabled && wifi.SSID != "":
 			value = wifi.SSID
 		case wifi.Enabled:
-			value = "Not Connected"
+			value = k.tr(txtNotConnected)
 		}
 		on := wifi.Enabled
-		net = append(net, ccRow(compact, wifiSymbol, on, tintBlue, "Wi-Fi", value, "wifi",
+		net = append(net, ccRow(compact, wifiSymbol, on, tintBlue, k.tr(txtWifi), value, "wifi",
 			func() {
 				k.unlockThen(AreaNetwork, func() {
 					k.do(background(func(ctx context.Context) error { return k.sys.SetWifi(ctx, !on) }), func(err error) {
-						msg.Set(errText(err))
+						msg.Set(k.errText(err))
 						ifs.reload()
 					})
 				})
@@ -309,22 +309,22 @@ func (k *Kiosk) controlCenter(ctx *gift.Context, m metrics) gift.View {
 			func() { k.openSettingsAt("wifi") }))
 	}
 	if eth != nil {
-		value := "Not Connected"
+		value := k.tr(txtNotConnected)
 		if eth.State == system.Connected {
-			value = "Connected"
+			value = k.tr(txtConnected)
 		}
-		net = append(net, ccRow(compact, networkSymbol, eth.State == system.Connected, tintGreen, "Ethernet", value, "ethernet",
+		net = append(net, ccRow(compact, networkSymbol, eth.State == system.Connected, tintGreen, k.tr(txtEthernet), value, "ethernet",
 			func() { k.openSettingsAt("ethernet") }, func() { k.openSettingsAt("ethernet") }))
 	}
 
 	// The switch shows the theme in force, which the program may also set.
 	dark := ui.CurrentTheme().IsDark()
-	mode := "Off"
+	mode := k.tr(txtOff)
 	if dark {
-		mode = "On"
+		mode = k.tr(txtOn)
 	}
 	side := []gift.View{
-		module(ccRow(compact, outline.Moon, dark, tintIndigo, "Dark Mode", mode, "appearance", func() {
+		module(ccRow(compact, outline.Moon, dark, tintIndigo, k.tr(txtDarkMode), mode, "appearance", func() {
 			k.unlockThen(AreaSystem, func() {
 				a := "dark"
 				if dark {
@@ -333,7 +333,7 @@ func (k *Kiosk) controlCenter(ctx *gift.Context, m metrics) gift.View {
 				k.setAppearance(a)
 			})
 		}, nil)),
-		module(ccRow(compact, outline.Cog, false, tintGray, "Settings", "", "settings", func() { k.OpenSettings() }, func() { k.OpenSettings() })),
+		module(ccRow(compact, outline.Cog, false, tintGray, k.tr(txtSettings), "", "settings", func() { k.OpenSettings() }, func() { k.OpenSettings() })),
 	}
 
 	var rows []gift.View
@@ -367,7 +367,7 @@ func (k *Kiosk) controlCenter(ctx *gift.Context, m metrics) gift.View {
 		on := c.On != nil && c.On()
 		value := ""
 		if c.On != nil {
-			value = map[bool]string{true: "On", false: "Off"}[on]
+			value = map[bool]string{true: k.tr(txtOn), false: k.tr(txtOff)}[on]
 		}
 		tint := c.Tint
 		if tint == (ui.Color{}) {

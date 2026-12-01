@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/worldiety/i18n"
+
 	"github.com/worldiety/gift"
 	"github.com/worldiety/gift/geom"
 	"github.com/worldiety/gift/icon/outline"
@@ -56,7 +58,7 @@ func (k *Kiosk) wifiPage(ctx *gift.Context, n *navigator, _ string) gift.View {
 	}
 	w, ok := firstOf(ifs.val, system.Wifi)
 	if !ok {
-		return scroll(status("This device has no wireless interface.", false))
+		return scroll(status(k.tr(txtNoWireless), false))
 	}
 	return gift.Component("wifi:"+w.Device, func(ctx *gift.Context) gift.View { return k.wifiDevice(ctx, n, w.Device, ifs) })
 }
@@ -86,15 +88,15 @@ func (k *Kiosk) wifiDevice(ctx *gift.Context, n *navigator, device string, ifs *
 			if errors.Is(err, system.ErrWrongPassword) {
 				asking.Set(ap.SSID)
 			}
-			msg.Set(errText(err))
+			msg.Set(k.errText(err))
 			ifs.reload()
 			scan.reload()
 		})
 	}
-	toggle := ui.Row("Wi-Fi").Leading(tile(wifiSymbol, tintBlue)).Accessory(
+	toggle := ui.Row(k.tr(txtWifi)).Leading(tile(wifiSymbol, tintBlue)).Accessory(
 		ui.Toggle(w.Enabled, func(on bool) {
 			k.do(background(func(ctx context.Context) error { return k.sys.SetWifi(ctx, on) }), func(err error) {
-				msg.Set(errText(err))
+				msg.Set(k.errText(err))
 				ifs.reload()
 				scan.reload()
 			})
@@ -115,7 +117,7 @@ func (k *Kiosk) wifiDevice(ctx *gift.Context, n *navigator, device string, ifs *
 			ap := ap
 			acc := []gift.View{}
 			if joining.Get() == ap.SSID {
-				acc = append(acc, ui.Text("Joining…").FontSize(15).Foreground(ui.ColorSecondaryLabel))
+				acc = append(acc, ui.Text(k.tr(txtJoining)).FontSize(15).Foreground(ui.ColorSecondaryLabel))
 			}
 			if ap.Secured {
 				acc = append(acc, ui.Icon(outline.Lock).Size(14).Foreground(ui.ColorLabel))
@@ -130,31 +132,31 @@ func (k *Kiosk) wifiDevice(ctx *gift.Context, n *navigator, device string, ifs *
 				join(ap, "")
 			})
 			if ap.Known {
-				r = r.Subtitle("Known network")
+				r = r.Subtitle(k.tr(txtKnownNetwork))
 			}
 			rows = append(rows, r)
 		}
-		rows = append(rows, ui.Row("Other…").Disabled(!can).OnTap(func() { n.push("join") }).Key("kiosk.wifi.other"))
-		header := "Networks"
+		rows = append(rows, ui.Row(k.tr(txtOther)).Disabled(!can).OnTap(func() { n.push("join") }).Key("kiosk.wifi.other"))
+		header := k.tr(txtNetworks)
 		if scan.busy {
-			header = "Networks — searching…"
+			header = k.tr(txtSearching)
 		}
 		kids = append(kids, section(header, "", rows...),
-			section("", "", action("Search Again", false, scan.busy, scan.reload)))
+			section("", "", action("search", k.tr(txtSearchAgain), false, scan.busy, scan.reload)))
 	}
 	kids = append(kids, status(msg.Get(), true))
 	page := scroll(kids...)
 	ssid := asking.Get()
 	sheet := ui.VStack(
-		ui.Text(fmt.Sprintf("Enter the password for “%s”", ssid)).FontSize(17),
-		ui.SecureField(pw).Placeholder("Password").OnSubmit(func(s string) {
+		ui.Text(k.trv(txtEnterPassword, i18n.String("ssid", ssid))).FontSize(17),
+		ui.SecureField(pw).Placeholder(k.tr(txtPassword)).OnSubmit(func(s string) {
 			asking.Set("")
 			join(system.AccessPoint{SSID: ssid}, s)
 		}).Key("kiosk.wifi.password"),
 		ui.HStack(
-			ui.Button(ui.Text("Cancel"), func() { asking.Set(""); pw.SetText("") }).Key("kiosk.wifi.cancel"),
+			ui.Button(ui.Text(k.tr(txtCancel)), func() { asking.Set(""); pw.SetText("") }).Key("kiosk.wifi.cancel"),
 			ui.Spacer(),
-			ui.Button(ui.Text("Join"), func() {
+			ui.Button(ui.Text(k.tr(txtJoin)), func() {
 				asking.Set("")
 				join(system.AccessPoint{SSID: ssid}, pw.Text())
 			}).Key("kiosk.wifi.join"),
@@ -177,10 +179,10 @@ func (k *Kiosk) networkPage(ctx *gift.Context, n *navigator, ssid string) gift.V
 	if w.SSID == ssid {
 		kids = append(kids, gift.Component("ip", func(ctx *gift.Context) gift.View { return k.ipSection(ctx, w, ifs) }))
 	}
-	kids = append(kids, section("", "", action("Forget This Network", true, !k.sys.Can(system.CanWifi), func() {
+	kids = append(kids, section("", "", action("forget", k.tr(txtForget), true, !k.sys.Can(system.CanWifi), func() {
 		k.do(background(func(ctx context.Context) error { return k.sys.Forget(ctx, ssid) }), func(err error) {
 			if err != nil {
-				msg.Set(errText(err))
+				msg.Set(k.errText(err))
 				return
 			}
 			n.pop()
@@ -205,7 +207,7 @@ func (k *Kiosk) joinPage(ctx *gift.Context, n *navigator, _ string) gift.View {
 		k.do(background(func(ctx context.Context) error { return k.sys.Join(ctx, w.Device, j) }), func(err error) {
 			busy.Set(false)
 			if err != nil {
-				msg.Set(errText(err))
+				msg.Set(k.errText(err))
 				return
 			}
 			n.pop()
@@ -214,16 +216,16 @@ func (k *Kiosk) joinPage(ctx *gift.Context, n *navigator, _ string) gift.View {
 	field := func(v ui.TextFieldView) gift.View {
 		return v.Border(ui.Border{Width: 1, Color: ui.ColorClear}).Background(ui.ColorClear)
 	}
-	label := "Join"
+	label := k.tr(txtJoin)
 	if busy.Get() {
-		label = "Joining…"
+		label = k.tr(txtJoining)
 	}
 	return scroll(
-		section("", "For a network that does not show in the list. Leave the password empty for an open one.",
-			field(ui.TextField(name).Placeholder("Name").Key("kiosk.join.ssid")),
-			field(ui.SecureField(pw).Placeholder("Password").OnSubmit(func(string) { join() }).Key("kiosk.join.password")),
+		section("", k.tr(txtJoinFooter),
+			field(ui.TextField(name).Placeholder(k.tr(txtName)).Key("kiosk.join.ssid")),
+			field(ui.SecureField(pw).Placeholder(k.tr(txtPassword)).OnSubmit(func(string) { join() }).Key("kiosk.join.password")),
 		),
-		section("", "", action(label, false, busy.Get() || strings.TrimSpace(name.Text()) == "", join)),
+		section("", "", action("join", label, false, busy.Get() || strings.TrimSpace(name.Text()) == "", join)),
 		status(msg.Get(), true),
 	)
 }
@@ -236,16 +238,16 @@ func (k *Kiosk) ethernetPage(ctx *gift.Context, n *navigator, _ string) gift.Vie
 			continue
 		}
 		dev := i.Device
-		v := "Not Connected"
+		v := k.tr(txtNotConnected)
 		if i.State == system.Connected {
-			v = "Connected"
+			v = k.tr(txtConnected)
 			if i.Addr.Address.IsValid() {
 				v = i.Addr.Address.Addr().String()
 			}
 		}
 		sub := i.Connection
 		if i.Addr.Method == system.Manual || i.Config.Method == system.Manual {
-			sub = strings.TrimSpace(sub + " · Manual")
+			sub = strings.TrimSpace(sub + k.tr(txtManualSuffix))
 		}
 		r := ui.Row(dev).Value(v).Chevron(outline.AngleRight).OnTap(func() { n.push("interface:" + dev) }).Key("kiosk.eth." + dev)
 		if sub != "" {
@@ -254,9 +256,9 @@ func (k *Kiosk) ethernetPage(ctx *gift.Context, n *navigator, _ string) gift.Vie
 		rows = append(rows, r)
 	}
 	if len(rows) == 0 && ifs.done {
-		return scroll(status("This device has no wired interface.", false))
+		return scroll(status(k.tr(txtNoWired), false))
 	}
-	return scroll(section("Interfaces", "", rows...))
+	return scroll(section(k.tr(txtInterfaces), "", rows...))
 }
 
 func (k *Kiosk) interfacePage(ctx *gift.Context, n *navigator, dev string) gift.View {
@@ -270,10 +272,10 @@ func (k *Kiosk) interfacePage(ctx *gift.Context, n *navigator, dev string) gift.
 			in = i
 		}
 	}
-	state := map[system.LinkState]string{system.Unavailable: "Cable unplugged", system.Disconnected: "Not connected",
-		system.Connecting: "Connecting…", system.Connected: "Connected"}[in.State]
+	state := map[system.LinkState]i18n.StrHnd{system.Unavailable: txtUnplugged, system.Disconnected: txtNotConnected,
+		system.Connecting: txtConnecting, system.Connected: txtConnected}[in.State]
 	return scroll(
-		section("", "", value("Status", state), value("Connection", in.Connection), value("Hardware Address", in.MAC)),
+		section("", "", value(k.tr(txtStatus), k.tr(state)), value(k.tr(txtConnection), in.Connection), value(k.tr(txtHardwareAddr), in.MAC)),
 		gift.Component("ip", func(ctx *gift.Context) gift.View { return k.ipSection(ctx, in, ifs) }),
 	)
 }
@@ -316,24 +318,24 @@ func (k *Kiosk) ipSection(ctx *gift.Context, in system.Interface, ifs *loader[[]
 	edDNS := ui.Editor(ctx, "dns", strings.Join(dns, ", "))
 	can := k.sys.Can(system.CanNetwork)
 
-	field := func(label string, ed *ui.TextEditor, placeholder string) gift.View {
-		return ui.Row(label).Accessory(ui.TextField(ed).Placeholder(placeholder).Disabled(!can || !manual.Get() && label != "DNS").
+	field := func(key, label string, ed *ui.TextEditor, placeholder string) gift.View {
+		return ui.Row(label).Accessory(ui.TextField(ed).Placeholder(placeholder).Disabled(!can || !manual.Get() && key != "dns").
 			Border(ui.Border{Width: 1, Color: ui.ColorClear}).Background(ui.ColorClear).Frame(220, geom.Unbounded()).
-			Key("kiosk.ip." + strings.ToLower(strings.ReplaceAll(label, " ", ""))))
+			Key("kiosk.ip." + key))
 	}
 	apply := func() {
 		c, err := parseConfig(manual.Get(), edAddr.Text(), edMask.Text(), edRouter.Text(), edDNS.Text())
 		if err != nil {
-			msg.Set(err.Error())
+			msg.Set(k.errText(err))
 			return
 		}
-		msg.Set("Applying…")
+		msg.Set(k.tr(txtApplying))
 		dev := in.Device
 		go func() {
 			ch, err := k.sys.Configure(context.Background(), dev, c)
 			k.post(func() {
 				if err != nil {
-					msg.Set(errText(err))
+					msg.Set(k.errText(err))
 					return
 				}
 				msg.Set("")
@@ -343,16 +345,16 @@ func (k *Kiosk) ipSection(ctx *gift.Context, in system.Interface, ifs *loader[[]
 		}()
 	}
 	rows := []gift.View{
-		ui.Row("Configure IP").Accessory(ui.SegmentedControl(boolIndex(manual.Get()), []string{"Automatic", "Manual"},
+		ui.Row(k.tr(txtConfigureIP)).Accessory(ui.SegmentedControl(boolIndex(manual.Get()), []string{k.tr(txtAutomatic), k.tr(txtManual)},
 			func(i int) { manual.Set(i == 1) }).Disabled(!can).Key("kiosk.ip.method")),
-		field("IP Address", edAddr, "192.168.1.10"),
-		field("Subnet Mask", edMask, "255.255.255.0"),
-		field("Router", edRouter, "192.168.1.1"),
+		field("ipaddress", k.tr(txtIPAddress), edAddr, "192.168.1.10"),
+		field("subnetmask", k.tr(txtSubnetMask), edMask, "255.255.255.0"),
+		field("router", k.tr(txtRouter), edRouter, "192.168.1.1"),
 	}
 	page := ui.VStack(
-		section("IPv4 Address", "With Automatic the address comes from the router of the network (DHCP).", rows...),
-		section("DNS", "Name servers separated by commas; empty takes those of the network.", field("DNS", edDNS, "Automatic")),
-		section("", "", action("Apply", false, !can, apply)),
+		section(k.tr(txtIPv4), k.tr(txtIPv4Footer), rows...),
+		section(k.tr(txtDNS), k.tr(txtDNSFooter), field("dns", k.tr(txtDNS), edDNS, k.tr(txtAutomatic))),
+		section("", "", action("apply", k.tr(txtApply), false, !can, apply)),
 		status(msg.Get(), strings.HasPrefix(msg.Get(), "system:") || !strings.HasSuffix(msg.Get(), "…")),
 	).Gap(28)
 	p := pending.Get()
@@ -367,15 +369,14 @@ func (k *Kiosk) ipSection(ctx *gift.Context, in system.Interface, ifs *loader[[]
 			}
 			return p.ch.Keep(ctx)
 		}), func(err error) {
-			msg.Set(errText(err))
+			msg.Set(k.errText(err))
 			ifs.reload()
 		})
 	}
 	secs := int(time.Until(p.until).Seconds())
-	question := section("Keep these network settings?",
-		fmt.Sprintf("If the device cannot be reached any more, the old settings come back by themselves after %d seconds.", max(secs, 0)),
-		action("Keep", false, false, func() { keep(false) }),
-		action("Revert", true, false, func() { keep(true) }),
+	question := section(k.tr(txtKeepAsk), k.trv(txtKeepDetail, i18n.Int("n", max(secs, 0))),
+		action("keep", k.tr(txtKeep), false, false, func() { keep(false) }),
+		action("revert", k.tr(txtRevert), true, false, func() { keep(true) }),
 	)
 	return ui.VStack(question, page).Gap(28)
 }
@@ -399,7 +400,7 @@ func parseConfig(manual bool, addr, mask, router, dns string) (system.IPConfig, 
 	for _, s := range strings.FieldsFunc(dns, func(r rune) bool { return r == ',' || r == ' ' || r == ';' }) {
 		a, err := netip.ParseAddr(s)
 		if err != nil || !a.Is4() {
-			return c, fmt.Errorf("%q is not an IPv4 address.", s)
+			return c, fieldError{txtNotIPv4, s}
 		}
 		c.DNS = append(c.DNS, a)
 	}
@@ -409,7 +410,7 @@ func parseConfig(manual bool, addr, mask, router, dns string) (system.IPConfig, 
 	c.Method = system.Manual
 	a, err := netip.ParseAddr(strings.TrimSpace(addr))
 	if err != nil || !a.Is4() {
-		return c, fmt.Errorf("%q is not an IPv4 address.", addr)
+		return c, fieldError{txtNotIPv4, strings.TrimSpace(addr)}
 	}
 	mask = strings.TrimSpace(strings.TrimPrefix(mask, "/"))
 	bits, ok := system.MaskBits(mask)
@@ -420,13 +421,13 @@ func parseConfig(manual bool, addr, mask, router, dns string) (system.IPConfig, 
 		}
 	}
 	if !ok {
-		return c, fmt.Errorf("%q is not a subnet mask.", mask)
+		return c, fieldError{txtNotMask, mask}
 	}
 	c.Address = netip.PrefixFrom(a, bits)
 	if r := strings.TrimSpace(router); r != "" {
 		ra, err := netip.ParseAddr(r)
 		if err != nil || !ra.Is4() {
-			return c, fmt.Errorf("%q is not an IPv4 address.", router)
+			return c, fieldError{txtNotIPv4, strings.TrimSpace(router)}
 		}
 		c.Router = ra
 	}
