@@ -16,6 +16,12 @@
 // a switch for the on-screen keyboard of a kiosk and one for the dark
 // appearance, which switches the whole window without a colour being passed
 // down anywhere.
+//
+// Copy and paste in the text fields go through the clipboard of the operating
+// system, so a password from a password manager can be pasted into the secure
+// field:
+//
+//	go run ./cmd/example-kitchensink -show secure-field
 package main
 
 import (
@@ -27,6 +33,7 @@ import (
 	"github.com/worldiety/gift"
 	"github.com/worldiety/gift/asset"
 	backend "github.com/worldiety/gift/backend/ebiten"
+	_ "github.com/worldiety/gift/clipboard"
 	"github.com/worldiety/gift/internal/example"
 	"github.com/worldiety/gift/internal/showcase"
 	"github.com/worldiety/gift/ui"
