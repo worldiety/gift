@@ -12,7 +12,7 @@ import (
 // a desktop cannot live here: Ebitengine 2.10.1 has no public clipboard API and
 // the GLFW one is under internal/, permanently out of reach of the import
 // rules. The project plan, section 19, therefore puts the platform side in an
-// optional package that binds libX11 or NSPasteboard through purego, as a side
+// optional package that binds libX11, NSPasteboard or user32, as a side
 // effect import, so that the cgo free core of section 1 stays cgo free:
 //
 //	import _ "github.com/worldiety/gift/clipboard"

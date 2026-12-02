@@ -38,11 +38,13 @@
 //     selection and has to hand the text out on request for as long as it is
 //     meant to be available. See clipboard_x11.go, which documents the design,
 //     the timeout and what happens at process exit.
-//   - Everything else, including Windows and Wayland without XWayland: not
-//     supported, and it says so rather than pretending. A read reports "no
-//     text" and a write is dropped, each with one log line at Error level the
-//     first time. Windows is best effort per section 19 and section 1 does not
-//     list it as a target; see "Windows" below.
+//   - windows: CF_UNICODETEXT through user32 and kernel32, with
+//     golang.org/x/sys/windows and without purego. Like darwin, no thread and
+//     no state, and the text survives the program. See clipboard_windows.go
+//     and "Windows" below.
+//   - Everything else, including Wayland without XWayland: not supported, and
+//     it says so rather than pretending. A read reports "no text" and a write
+//     is dropped, each with one log line at Error level the first time.
 //
 // # What it costs
 //
@@ -109,14 +111,13 @@
 //
 // # Windows
 //
-// Deliberately not implemented. It would be an OpenClipboard,
-// GetClipboardData and SetClipboardData against user32 through
-// syscall.NewLazyDLL, which is perhaps forty lines, and every one of them
-// would be unverified: there is no Windows machine in this project, section 1
-// does not name Windows as a target, and the acceptance matrix never builds
-// for it. Untested clipboard code that compiles is worse than an honest
-// refusal, because it looks supported. GOOS=windows therefore gets the same
-// [ErrUnsupported] path as any other platform this package cannot serve.
+// Supported because programs built with gift run on Windows desktops too,
+// where a token from a password manager has to reach a text field. It is the
+// OpenClipboard, GetClipboardData and SetClipboardData every Win32 program
+// calls, with a short wait for a clipboard that another program holds open,
+// and CR LF between the lines on the Windows side. The conversion of the text is tested
+// on every machine; the calls themselves only on Windows, by a test that is
+// off unless GIFT_CLIPBOARD_WINDOWS=1, see clipboard_windows_test.go.
 package clipboard
 
 import (

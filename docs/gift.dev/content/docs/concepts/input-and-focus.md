@@ -333,8 +333,8 @@ or install it with your logger, so that its failures are logged:
 ui.SetClipboard(clipboard.New(logger))
 ```
 
-The package supports macOS (NSPasteboard) and Linux under X11, without cgo. On other platforms, including Windows
-and Wayland without XWayland, a read reports no text and a write is dropped. It transfers at most
+The package supports macOS (NSPasteboard), Windows (CF_UNICODETEXT) and Linux under X11, without cgo. On other
+platforms, including Wayland without XWayland, a read reports no text and a write is dropped. It transfers at most
 `clipboard.MaxBytes` (256 KiB); longer text is cut off at a rune boundary without telling the caller. Failures and
 truncations are logged only to the logger you pass to `clipboard.New`; the side effect import logs nothing. Under X11 the copied text disappears when
 your process exits. See the [package documentation](https://pkg.go.dev/github.com/worldiety/gift/clipboard) for

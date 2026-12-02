@@ -155,7 +155,7 @@ exchange text with other programs, import the clipboard package for its side eff
 import _ "github.com/worldiety/gift/clipboard"
 ```
 
-It supports macOS and Linux with X11 and needs no cgo. `ui.SetClipboard` installs any other implementation of
+It supports macOS, Windows and Linux with X11 and needs no cgo. `ui.SetClipboard` installs any other implementation of
 `ui.Clipboard`; call it before the first frame. See the
 [package documentation](https://pkg.go.dev/github.com/worldiety/gift/clipboard) for the size cap and the platform
 details.
