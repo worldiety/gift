@@ -12,7 +12,7 @@ func init() {
 	// keyboard, and types a name into it, so the picture shows the keyboard
 	// up and the form laid out above it.
 	register(Demo{
-		Name: "keyboard", Group: "dialogs", Title: "Keyboard", Summary: "The on-screen keyboard for touch kiosks without a hardware keyboard.", Width: 720, Height: 430, FullWindow: true,
+		Name: "keyboard", Group: "dialogs", Title: "Keyboard", Summary: "The on-screen keyboard for touch kiosks without a hardware keyboard.", Width: 720, Height: 500, Settle: 60, FullWindow: true,
 		Input: `{"steps":[{"op":"waitFrames","frames":2},{"op":"focus"},{"op":"waitFrames","frames":2},{"op":"text","text":"Ada"},{"op":"waitFrames","frames":4}]}`,
 	}, keyboardDemo)
 }
