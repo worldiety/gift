@@ -190,7 +190,6 @@ const (
 	kbKeyRadius  = float32(6)
 	kbFontSize   = float32(18)
 	kbRows       = 5
-	kbKeyCount   = 48
 	kbLabelInset = float32(2)
 
 	// kbDefaultWidth is how wide the keyboard makes itself when nothing
@@ -206,11 +205,16 @@ type kbCmd uint8
 const (
 	kbChar kbCmd = iota
 	kbShift
-	kbPage
+	// kbFlip switches between the letters and the symbols.
+	kbFlip
 	kbKeyCode
 	// kbDismiss puts the keyboard away; see [keyboardNode.press] and
 	// [gift.EventContext.DismissSoftKeyboard].
 	kbDismiss
+	// kbLanguage opens the page that lists the layouts, and closes it.
+	kbLanguage
+	// kbPick shows the layout at [kbKey.arg] of the language page.
+	kbPick
 )
 
 // kbKey is one drawn key.
@@ -221,93 +225,48 @@ const (
 // names. Backspace is a position and has no character.
 type kbKey struct {
 	label string
-	r     rune
-	key   gift.Key
-	cmd   kbCmd
-	w     float32
+	// id names a key whose label is a glyph or changes with the layout, such
+	// as "space", "shift", "language" or "backspace", for [KeyRectForTest].
+	id  string
+	r   rune
+	key gift.Key
+	cmd kbCmd
+	// arg is the index of the layout a [kbPick] key shows.
+	arg int16
+	w   float32
 }
 
-// The layouts. German, because section 19 names umlauts and ß as the
-// requirement and those are where they are on a German keyboard: ü after p, ö
-// and ä after l, ß on the bottom row, and z and y swapped against QWERTY.
+// kbPage is one page of keys, row by row.
 //
-// # Three tables and not one with a transformation
+// # The geometry is the page's, and the layouts' pages share it
 //
-// The obvious alternative is one table plus strings.ToUpper at paint time, and
-// it is rejected because it allocates: a string that is upper cased every
-// frame is one allocation per key per frame, which is fifty in the warmed
-// frame path of a screen that is doing nothing. These are built once, at
-// package initialisation, and the frame path only indexes them.
-//
-// # The rows have the same shape on both pages
-//
-// Row for row the key counts and the widths are identical between the letter
-// page and the symbol page. That is not a coincidence, it is a requirement:
-// the geometry is then a function of the bounds alone, so switching the page
-// or pressing shift is a repaint and never a relayout, and [keyboardNode] can
-// compute its rectangles once per layout instead of once per press.
-var (
-	kbLower   [kbRows][]kbKey
-	kbUpper   [kbRows][]kbKey
-	kbSymbols [kbRows][]kbKey
+// A key is as wide as its units: a row that fills the width stretches its
+// keys over it, and a row that does not keeps the width of a unit of the
+// widest row and is centred, so that the letters of a short row line up with
+// those above it. Lower and upper case are one geometry, which keeps shift a
+// repaint; the symbol page has its own, computed in the same layout pass, so
+// that switching to it is a repaint as well. Only the language page, which is
+// built when it opens, asks for a layout.
+type kbPage struct {
+	rows [kbRows][]kbKey
+	// fill says which rows stretch over the width.
+	fill [kbRows]bool
+	// units is the width, in units, of the widest row that does not fill.
+	units float32
+}
+
+// kbPageKind is which page of a layout is showing.
+type kbPageKind uint8
+
+const (
+	kbPageLetters kbPageKind = iota
+	kbPageSymbols
+	kbPageLanguages
 )
 
-func init() {
-	// The bottom row is the same on both pages except for the label of the
-	// page switch, so it is built twice from one description.
-	bottom := func(page string) []kbKey {
-		return []kbKey{
-			{label: page, cmd: kbPage, w: 1.5},
-			{label: ",", r: ',', w: 1},
-			{label: "space", r: ' ', key: gift.KeySpace, cmd: kbKeyCode, w: 3.5},
-			{label: ".", r: '.', w: 1},
-			{label: "\u21b5", key: gift.KeyEnter, cmd: kbKeyCode, w: 1.5},
-			// The dismiss key; see [kbDismiss]. It is the last key of the
-			// bottom row, where a touch keyboard's "hide" affordance sits on
-			// both mobile platforms, and it is the reason a kiosk user with
-			// no physical keyboard can ever put this thing away: escape
-			// needs a keyboard, a tap outside needs somewhere to tap that is
-			// not covered, and the return key of a single line field is not
-			// a dismissal on any platform.
-			//
-			// U+2304 DOWN ARROWHEAD is the glyph, which is the chevron
-			// Android draws for the same key. It is present in the bundled
-			// Inter; a caller who installs a font without it gets whatever
-			// that font draws for a missing glyph, which is the same deal
-			// the shift, backspace and return keys above have always had.
-			{label: "\u2304", cmd: kbDismiss, w: 1.5},
-		}
-	}
-	shift := kbKey{label: "\u21e7", cmd: kbShift, w: 1}
-	back := kbKey{label: "\u232b", key: gift.KeyBackspace, cmd: kbKeyCode, w: 1}
-
-	kbLower = [kbRows][]kbKey{
-		kbChars("1234567890"),
-		kbChars("qwertzuiopü"),
-		kbChars("asdfghjklöä"),
-		append(append([]kbKey{shift}, kbChars("yxcvbnmß")...), back),
-		bottom("?123"),
-	}
-	kbUpper = [kbRows][]kbKey{
-		kbChars("1234567890"),
-		kbChars("QWERTZUIOPÜ"),
-		kbChars("ASDFGHJKLÖÄ"),
-		// ß has no upper case here on purpose. The capital sharp s exists as
-		// U+1E9E, but it is a recent addition that many fonts do not carry
-		// and that German orthography treats as optional even where it does;
-		// a key that drew a missing glyph box would be worse than one that
-		// keeps producing the letter it is labelled with.
-		append(append([]kbKey{shift}, kbChars("YXCVBNMß")...), back),
-		bottom("?123"),
-	}
-	kbSymbols = [kbRows][]kbKey{
-		kbChars("!\"§$%&/()="),
-		kbChars("@€#~*+-_|\\^"),
-		kbChars("'`´;:<>[]{}"),
-		append(kbChars("§?°±«»¿¡…"), back),
-		bottom("ABC"),
-	}
-}
+// kbMaxKeys is the most keys a page holds: a digit row, three rows of at
+// most [kbMaxLetters] letters with shift and backspace, and the bottom row.
+const kbMaxKeys = 64
 
 // kbChars turns a string into one unit wide character keys.
 func kbChars(s string) []kbKey {
@@ -319,7 +278,8 @@ func kbChars(s string) []kbKey {
 }
 
 // keyboardState is the presentation state of the keyboard: which page is
-// showing, whether shift is armed, and which key is under the finger.
+// showing, whether shift is armed, which key is under the finger and what a
+// long press opened.
 //
 // # Why it is a package variable
 //
@@ -342,32 +302,73 @@ func kbChars(s string) []kbKey {
 var kbState keyboardState
 
 type keyboardState struct {
-	shift   bool
-	symbols bool
+	shift bool
+	page  kbPageKind
 	// pressed is the index of the key under the finger, or -1.
 	pressed int
+	// armed is the index of a pressed key whose character waits for the
+	// release, or -1: a key with accents types when the finger lifts, so
+	// that a long press can offer them instead.
+	armed int
+	// popup is the row of accents a long press opened.
+	popup kbPopup
 	// down is the key code injected on the press and not yet released. It is
 	// remembered because the release has to name the same key, and because
 	// gift's key repeat runs until it arrives; see
 	// [gift.EventContext.KeyDown].
 	down gift.Key
+	// langs is the language page while it shows, and langTags the tags of
+	// its keys; both go when it closes.
+	langs    *kbPage
+	langTags []string
 }
 
-func (s *keyboardState) rows() *[kbRows][]kbKey {
-	switch {
-	case s.symbols:
-		return &kbSymbols
-	case s.shift:
-		return &kbUpper
+// kbPopup is the row of accents above a key held down; see
+// [keyboardNode.openPopup].
+type kbPopup struct {
+	open bool
+	opts []kbOption
+	// sel is the option under the finger.
+	sel int
+	// rect is the panel and cell the width of one option, in the local space
+	// of the keyboard node.
+	rect geom.Rect
+	cell float32
+}
+
+// pageOf returns the page of lay that is showing.
+func (s *keyboardState) pageOf(lay *kbLayout) *kbPage {
+	switch s.page {
+	case kbPageSymbols:
+		return &lay.symbols
+	case kbPageLanguages:
+		if s.langs != nil {
+			return s.langs
+		}
 	}
-	return &kbLower
+	if s.shift {
+		return &lay.upper
+	}
+	return &lay.lower
+}
+
+// slot is the geometry of the page that is showing; see [keyboardNode.rects].
+func (s *keyboardState) slot() int {
+	if s.page == kbPageLanguages && s.langs != nil {
+		return 2
+	}
+	if s.page == kbPageSymbols {
+		return 1
+	}
+	return 0
 }
 
 // reset puts the keyboard back into its resting state. It runs when the
 // keyboard is built hidden, so that the next field to take the focus gets a
 // lower case letter page rather than whatever the previous one left armed.
 func (s *keyboardState) reset() {
-	s.shift, s.symbols, s.pressed, s.down = false, false, -1, gift.KeyOther
+	s.shift, s.page, s.pressed, s.armed, s.down = false, kbPageLetters, -1, -1, gift.KeyOther
+	s.popup, s.langs, s.langTags = kbPopup{}, nil, nil
 }
 
 func init() { kbState.reset() }
@@ -438,10 +439,15 @@ func (s *keyboardSlide) step(now time.Duration) (frac float64, moving bool) {
 //
 // # What it is
 //
-// A German layout with umlauts and ß, a digit row, a symbol page, shift, space,
-// backspace, enter and a key that puts the keyboard away. It is one node:
-// forty eight keys are forty eight rectangles this view draws and hit tests
-// itself, not forty eight child views. That is a deliberate departure from how
+// A layout per language, German by default, with a digit row, a symbol page,
+// shift, space, backspace, enter and a key that puts the keyboard away. Where
+// more than one layout is offered, a language key with a globe opens a page
+// that lists them, and the space bar names the one that shows; which layout a
+// field starts with is the deployment's default, the application's hint for
+// the visit or the user's own choice, see keyboard_lang.go and
+// [SetKeyboardHint]. A long press on a letter opens the accents its layout
+// has for it. It is one node: some fifty keys are fifty rectangles this view
+// draws and hit tests itself, not fifty child views. That is a deliberate departure from how
 // the rest of this package composes, and the reason is in the numbers — see
 // [keyboardNode] — but the short version is that a keyboard is a grid of
 // identical cells with no independent state, which is the one shape where a
@@ -458,14 +464,14 @@ func (s *keyboardSlide) step(now time.Duration) (frac float64, moving bool) {
 // # What it deliberately is not
 //
 // It is not an IME. Section 14 excludes CJK composition, a preedit string and
-// a candidate window, and a German layout is none of those: every key here
-// produces one finished character, exactly as a physical German keyboard does.
+// a candidate window, and none of the layouts needs them: every key, and
+// every accent a long press offers, produces one finished character, exactly
+// as a physical keyboard does.
 //
-// There are no long press accents. [gift.EventLongPress] exists and would be
-// the hook, but an accent popup is a second floating surface with its own
-// geometry, its own hit testing and its own dismissal rules, and the German
-// layout it would serve already has ä, ö, ü and ß on keys of their own. It is
-// the feature to build when a layout needs it.
+// The accents of a long press are drawn by this node, over the keys above the
+// one held down and inside its own bounds, and follow the finger until it
+// lifts. They are not a floating surface with dismissal rules of its own: the
+// release that ends the press closes them.
 //
 // There is no arrow key, no tab and no modifier other than shift. A caret is
 // placed by touching the text, which [TextFieldView] already supports, and a
@@ -603,6 +609,11 @@ func (v KeyboardView) Build(bc *gift.BuildContext) gift.Element {
 		}
 		leaving = true
 	} else if !kbSlide.shown || kbSlide.leaving {
+		if !kbSlide.shown {
+			// Up after it was away: with a hint the layout the user picked
+			// for the last field ends here; see keyboard_lang.go.
+			kbLang.reopen()
+		}
 		kbSlide.shown = true
 		kbSlide.toward(false)
 	}
@@ -720,14 +731,14 @@ func (kbHidden) Layout(ctx *gift.LayoutContext, c geom.Constraints) geom.Size {
 //
 // # Why the keys are not child views
 //
-// Because forty eight of them are. The composed spelling — a VStack of HStacks
+// Because some fifty of them are. The composed spelling — a VStack of HStacks
 // of Buttons — is five rows times up to eleven buttons, each of which is a
 // scene node with a node payload, a layouter, a painter, an interactor, an
 // element and a label view under it; call it a hundred and forty scene nodes
 // and a hundred and forty heap objects per build, five nested layout passes
 // over them, and a paint that walks the same tree. Against that, this object
-// is one allocation, one layout that fills a fixed array of forty eight
-// rectangles, and a paint that emits its operations in one loop.
+// is one allocation, one layout that fills fixed arrays of rectangles, and a
+// paint that emits its operations in one loop.
 //
 // It is worth being clear about what is given up. A key cannot be styled
 // individually, cannot be a [gift.Component], and does not appear in
@@ -745,21 +756,26 @@ type keyboardNode struct {
 	// carry a stale copy of which page is showing.
 	st8 *keyboardState
 
+	// lay is the layout the last layout pass found in force; see
+	// [keyboardLanguage.current].
+	lay *kbLayout
+
 	req text.Request
 
 	fg, face, pressed, accent, onAccent Color
 	keyBorder                           Border
 
-	// rects is the geometry of the last layout, in local space. It is a fixed
-	// size array and not a slice because the key count is fixed by
-	// construction — see the note on row shapes above [kbLower] — so the
-	// layout writes into the node and allocates nothing.
-	rects [kbKeyCount]geom.Rect
+	// rects is the geometry of the last layout, in local space: the letter
+	// pages in slot 0, the symbol page in 1 and the language page, while it
+	// shows, in 2. Fixed size arrays and not slices, because a page holds at
+	// most [kbMaxKeys] keys, so the layout writes into the node and allocates
+	// nothing.
+	rects [3][kbMaxKeys]geom.Rect
 
 	// h is the height of the keyboard, and leaving says that it is sliding
 	// away: it then lays out at no height and draws itself above its bounds;
 	// see [keyboardSlide].
-	h       float32
+	w, h    float32
 	leaving bool
 
 	// safe is the safe area of the window this node was built for, which
@@ -787,9 +803,10 @@ var kbLive *keyboardNode
 // unusable. The width is greedy on a bounded axis like [BoxView], which is
 // what puts the keys edge to edge across the window.
 //
-// The rectangles are computed here and nowhere else, which is what makes a
-// press, a shift and a page switch pure repaints: none of them changes the
-// geometry, by construction of the tables.
+// The rectangles are computed here and nowhere else, for the letter pages and
+// the symbol page at once, which is what makes a press, a shift and a page
+// switch pure repaints. The layout in force is decided here as well, and
+// built if it is not the one in memory; see keyboard_lang.go.
 func (n *keyboardNode) Layout(ctx *gift.LayoutContext, c geom.Constraints) geom.Size {
 	cc := n.fr.apply(c)
 	w := cc.Max.W
@@ -798,32 +815,23 @@ func (n *keyboardNode) Layout(ctx *gift.LayoutContext, c geom.Constraints) geom.
 	}
 	h := n.pad.Vertical() + kbRows*kbKeyHeight + (kbRows-1)*kbGap
 	size := cc.Constrain(geom.Sz(w, h))
-	n.h = size.H
+	n.w, n.h = size.W, size.H
 
+	if !n.leaving {
+		n.lay = kbLang.current(ctx.Now())
+	} else {
+		n.lay = kbLang.layout()
+	}
 	kbLive = n
 	if n.leaving {
 		// Its keys are not on the screen any more as far as anybody asks.
 		kbLive = nil
 	}
 	inner := geom.Rc(n.pad.Left, n.pad.Top, size.W-n.pad.Right, size.H-n.pad.Bottom)
-	y := inner.Min.Y
-	i := 0
-	rows := &kbLower
-	for r := range kbRows {
-		row := rows[r]
-		var total float32
-		for k := range row {
-			total += row[k].w
-		}
-		avail := inner.Width() - float32(len(row)-1)*kbGap
-		x := inner.Min.X
-		for k := range row {
-			kw := avail * row[k].w / total
-			n.rects[i] = geom.Rc(x, y, x+kw, y+kbKeyHeight)
-			x += kw + kbGap
-			i++
-		}
-		y += kbKeyHeight + kbGap
+	n.place(0, &n.lay.lower, inner)
+	n.place(1, &n.lay.symbols, inner)
+	if n.st8.langs != nil {
+		n.place(2, n.st8.langs, inner)
 	}
 	// A keyboard has no children and asks for nothing it was not offered, so
 	// it cannot overflow in the sense of section 7.
@@ -832,6 +840,35 @@ func (n *keyboardNode) Layout(ctx *gift.LayoutContext, c geom.Constraints) geom.
 		return geom.Sz(size.W, 0)
 	}
 	return size
+}
+
+// place computes the rectangles of page p into slot; see [kbPage] for how
+// wide a key is.
+func (n *keyboardNode) place(slot int, p *kbPage, inner geom.Rect) {
+	y := inner.Min.Y
+	i := 0
+	for r := range kbRows {
+		row := p.rows[r]
+		var total float32
+		for k := range row {
+			total += row[k].w
+		}
+		units := total
+		if !p.fill[r] && p.units > total {
+			units = p.units
+		}
+		// A unit is a key and the gap after it, so that a key two units wide
+		// is as wide as two keys and the gap between them.
+		unit := (inner.Width() + kbGap) / max(units, 1)
+		x := inner.Min.X + (inner.Width()-(total*unit-kbGap))/2
+		for k := range row {
+			kw := row[k].w*unit - kbGap
+			n.rects[slot][i] = geom.Rc(x, y, x+kw, y+kbKeyHeight)
+			x += kw + kbGap
+			i++
+		}
+		y += kbKeyHeight + kbGap
+	}
 }
 
 // --- paint -------------------------------------------------------------------
@@ -844,6 +881,11 @@ func (n *keyboardNode) Paint(ctx *gift.PaintContext) {
 		ctx.Animate(100 * time.Millisecond)
 	} else if n.leaving {
 		return
+	}
+	if n.leaving {
+		// The keyboard was in use until it went; see
+		// [KeyboardLanguages.IdleReset].
+		kbLang.touch(ctx.Now())
 	}
 	b := ctx.Bounds()
 	if n.leaving {
@@ -867,6 +909,7 @@ func (n *keyboardNode) Paint(ctx *gift.PaintContext) {
 		paintBackground(ctx, n.st, b)
 	}
 	n.paintKeys(ctx, b)
+	n.paintPopup(ctx, b)
 	paintBorder(ctx, n.st, b)
 }
 
@@ -936,7 +979,7 @@ func (n *keyboardNode) paintPanel(ctx *gift.PaintContext, b geom.Rect, in geom.I
 	paintBackground(ctx, st, b.Outset(in))
 }
 
-// paintKeys draws the forty eight key faces and their labels.
+// paintKeys draws the key faces and their labels of the page that is showing.
 //
 // The four assertions are the first four statements, in front of every
 // visibility gate below them, for the reason [assertResolved] gives and for
@@ -953,18 +996,21 @@ func (n *keyboardNode) paintKeys(ctx *gift.PaintContext, b geom.Rect) {
 	assertResolved(n.fg, "the key label colour of an OnScreenKeyboard")
 	assertResolvedBorder(n.keyBorder, "the key border colour of an OnScreenKeyboard")
 
-	rows := n.st8.rows()
+	page := n.st8.pageOf(n.lay)
+	rects := &n.rects[n.st8.slot()]
 	i := 0
 	for r := range kbRows {
-		row := rows[r]
+		row := page.rows[r]
 		for k := range row {
 			key := &row[k]
-			rc := n.rects[i].Translate(b.Min)
+			rc := rects[i].Translate(b.Min)
 			fill, label := n.face, n.fg
 			switch {
 			case i == n.st8.pressed:
 				fill = n.pressed
-			case key.cmd == kbShift && n.st8.shift:
+			case key.cmd == kbShift && n.st8.shift,
+				key.cmd == kbLanguage && n.st8.page == kbPageLanguages,
+				key.cmd == kbPick && key.id == n.lay.tag:
 				fill, label = n.accent, n.onAccent
 			}
 			if !fill.IsTransparent() {
@@ -985,11 +1031,92 @@ func (n *keyboardNode) paintKeys(ctx *gift.PaintContext, b geom.Rect) {
 				})
 			}
 			if !label.IsTransparent() {
-				n.paintLabel(ctx, rc, key.label, label)
+				if key.cmd == kbLanguage {
+					paintGlobe(ctx, rc, label)
+				} else {
+					n.paintLabel(ctx, rc, key.label, label)
+				}
 			}
 			i++
 		}
 	}
+}
+
+// paintGlobe draws the globe of the language key, the symbol both mobile
+// platforms put there: a circle, a meridian and the equator, from the same
+// operations as the keys, so that the keyboard needs no icon and no glyph a
+// font may lack.
+func paintGlobe(ctx *gift.PaintContext, rc geom.Rect, c Color) {
+	d := min(rc.Height()*0.42, rc.Width()*0.6)
+	cx, cy := (rc.Min.X+rc.Max.X)/2, (rc.Min.Y+rc.Max.Y)/2
+	const sw = float32(1.5)
+	ctx.Add(render.Op{
+		Kind:         render.OpStrokeRoundRect,
+		Bounds:       geom.Rc(cx-d/2, cy-d/2, cx+d/2, cy+d/2),
+		Color:        c,
+		CornerRadius: d / 2,
+		StrokeWidth:  sw,
+	})
+	m := d * 0.45
+	ctx.Add(render.Op{
+		Kind:         render.OpStrokeRoundRect,
+		Bounds:       geom.Rc(cx-m/2, cy-d/2, cx+m/2, cy+d/2),
+		Color:        c,
+		CornerRadius: m / 2,
+		StrokeWidth:  sw,
+	})
+	ctx.Add(render.Op{Kind: render.OpFillRect, Bounds: geom.Rc(cx-d/2, cy-sw/2, cx+d/2, cy+sw/2), Color: c})
+}
+
+// paintPopup draws the row of accents a long press opened, over the keys
+// above the one held down, with the option under the finger in the accent
+// colour.
+func (n *keyboardNode) paintPopup(ctx *gift.PaintContext, b geom.Rect) {
+	p := &n.st8.popup
+	if !p.open {
+		return
+	}
+	assertResolved(n.face, "the key face of an OnScreenKeyboard")
+	assertResolved(n.accent, "the armed shift colour of an OnScreenKeyboard")
+	assertResolved(n.fg, "the key label colour of an OnScreenKeyboard")
+	assertResolvedBorder(n.keyBorder, "the key border colour of an OnScreenKeyboard")
+
+	panel := p.rect.Translate(b.Min)
+	if !n.face.IsTransparent() {
+		ctx.Add(render.Op{Kind: render.OpFillRoundRect, Bounds: panel, Color: n.face, CornerRadius: kbKeyRadius + kbPopupPad})
+	}
+	if n.keyBorder.IsVisible() {
+		ctx.Add(render.Op{
+			Kind:         render.OpStrokeRoundRect,
+			Bounds:       panel,
+			Color:        n.keyBorder.Color,
+			CornerRadius: kbKeyRadius + kbPopupPad,
+			StrokeWidth:  n.keyBorder.Width,
+		})
+	}
+	for i := range p.opts {
+		rc := p.cellRect(i).Translate(b.Min)
+		label := n.fg
+		if i == p.sel {
+			if !n.accent.IsTransparent() {
+				ctx.Add(render.Op{Kind: render.OpFillRoundRect, Bounds: rc, Color: n.accent, CornerRadius: kbKeyRadius})
+			}
+			label = n.onAccent
+		}
+		if !label.IsTransparent() {
+			n.paintLabel(ctx, rc, p.opts[i].label, label)
+		}
+	}
+}
+
+// kbPopupPad is the margin of the row of accents around its options.
+const kbPopupPad = float32(4)
+
+// cellRect is the rectangle of option i, in the local space of the keyboard.
+func (p *kbPopup) cellRect(i int) geom.Rect {
+	x := p.rect.Min.X + kbPopupPad + float32(i)*p.cell
+	y := p.rect.Min.Y + kbPopupPad
+	return geom.Rc(x, y, x+p.cell, y+kbKeyHeight)
 }
 
 // paintLabel centres one label in its key.
@@ -1055,6 +1182,14 @@ func (n *keyboardNode) paintLabel(ctx *gift.PaintContext, rc geom.Rect, label st
 // the press and disarmed by the release, so a finger resting on the drawn
 // backspace deletes at [gift.KeyRepeatInterval] with no timer in this file.
 //
+// # Accents
+//
+// A character key types on the press, unless its layout has accents for it.
+// Such a key types on the release instead, because until then the finger may
+// still become a long press: [gift.EventLongPress] opens the row of accents
+// above the key, the finger slides along it, and the release types the
+// option under it. A release before the long press types the key itself.
+//
 // # Every event is consumed
 //
 // Including the ones this returns no action for. A keyboard is an opaque
@@ -1065,31 +1200,66 @@ func (n *keyboardNode) HandleEvent(ctx *gift.EventContext, e gift.Event) bool {
 	switch e.Kind {
 	case gift.EventPointerDown:
 		// Deliberately no ctx.RequestFocus. See [KeyboardView.Build].
+		kbLang.touch(ctx.Now())
 		i := n.keyAt(ctx, e.Pos)
-		n.st8.pressed = i
+		n.st8.pressed, n.st8.armed, n.st8.popup = i, -1, kbPopup{}
 		ctx.Repaint()
 		if i >= 0 {
-			n.press(ctx, n.keyOf(i))
+			k := n.keyOf(i)
+			if n.accentsOf(k) != nil {
+				n.st8.armed = i
+			} else {
+				n.press(ctx, k)
+			}
 		}
 		return true
 
-	case gift.EventPointerUp, gift.EventPointerCancel:
-		n.st8.pressed = -1
-		ctx.Repaint()
-		if n.st8.down != gift.KeyOther {
-			ctx.KeyUp(n.st8.down, 0)
-			n.st8.down = gift.KeyOther
+	case gift.EventLongPress:
+		if i := n.st8.armed; i >= 0 && !n.st8.popup.open {
+			n.openPopup(i, n.accentsOf(n.keyOf(i)))
+			ctx.Repaint()
 		}
+		return true
+
+	case gift.EventPointerUp:
+		if p := &n.st8.popup; p.open {
+			n.typeRune(ctx, p.opts[p.sel].r)
+		} else if i := n.st8.armed; i >= 0 {
+			n.press(ctx, n.keyOf(i))
+		}
+		n.release(ctx)
+		return true
+
+	case gift.EventPointerCancel:
+		n.release(ctx)
 		return true
 
 	case gift.EventPointerMove:
 		// Consumed so that a finger that slides over the keys does not reach
 		// a scroll container underneath and drag the form out from under it.
 		// The key under the finger is *not* re-armed: a keyboard types on the
-		// press, and a slide that retargeted would type a whole row.
+		// press, and a slide that retargeted would type a whole row. Only the
+		// row of accents follows the finger.
+		if p := &n.st8.popup; p.open {
+			if s := n.optionAt(ctx, e.Pos); s != p.sel {
+				p.sel = s
+				ctx.Repaint()
+			}
+		}
 		return true
 	}
 	return false
+}
+
+// release ends a press: the key is up, the row of accents closes and a key
+// code pressed with it is released.
+func (n *keyboardNode) release(ctx *gift.EventContext) {
+	n.st8.pressed, n.st8.armed, n.st8.popup = -1, -1, kbPopup{}
+	ctx.Repaint()
+	if n.st8.down != gift.KeyOther {
+		ctx.KeyUp(n.st8.down, 0)
+		n.st8.down = gift.KeyOther
+	}
 }
 
 // press performs one key.
@@ -1098,12 +1268,40 @@ func (n *keyboardNode) press(ctx *gift.EventContext, k kbKey) {
 	case kbShift:
 		n.st8.shift = !n.st8.shift
 		return
-	case kbPage:
+	case kbFlip:
 		// Shift is dropped with the page. It applies to letters and the
 		// symbol page has none, so a shift that survived the round trip would
-		// be an invisible mode.
-		n.st8.symbols = !n.st8.symbols
+		// be an invisible mode. From the language page it leads back to the
+		// letters.
+		if n.st8.page == kbPageLetters {
+			n.st8.page = kbPageSymbols
+		} else {
+			n.st8.page = kbPageLetters
+		}
 		n.st8.shift = false
+		n.closeLanguages()
+		return
+	case kbLanguage:
+		n.st8.shift = false
+		if n.st8.page == kbPageLanguages {
+			n.st8.page = kbPageLetters
+			n.closeLanguages()
+			return
+		}
+		// Built now and dropped when it closes; its geometry is the one page
+		// the layout pass does not have yet.
+		n.st8.langs, n.st8.langTags = buildLanguagePage(n.lay, kbLang.offered())
+		n.st8.page = kbPageLanguages
+		ctx.RequestLayout()
+		return
+	case kbPick:
+		if int(k.arg) < len(n.st8.langTags) {
+			kbLang.choose(n.st8.langTags[k.arg])
+		}
+		n.st8.page = kbPageLetters
+		n.closeLanguages()
+		// The layout pass builds the layout picked and its geometry.
+		ctx.RequestLayout()
 		return
 	case kbDismiss:
 		// The whole gesture, and deliberately no character and no key code:
@@ -1119,24 +1317,71 @@ func (n *keyboardNode) press(ctx *gift.EventContext, k kbKey) {
 	if k.r != 0 {
 		ctx.TypeRune(k.r)
 	}
-	if n.st8.shift {
-		// Shift is one shot, the way it is on every touch keyboard and the
-		// way a physical shift is when it is held for one letter. There is no
-		// caps lock: it would need a second visual state and a double tap
-		// gesture to reach, and a kiosk form asks for a name and not for a
-		// paragraph in capitals.
-		n.st8.shift = false
+	n.oneShot()
+}
+
+// typeRune types r and ends a shift that was armed for it.
+func (n *keyboardNode) typeRune(ctx *gift.EventContext, r rune) {
+	ctx.TypeRune(r)
+	n.oneShot()
+}
+
+// oneShot ends shift after a key. Shift is one shot, the way it is on every
+// touch keyboard and the way a physical shift is when it is held for one
+// letter. There is no caps lock: it would need a second visual state and a
+// double tap gesture to reach, and a kiosk form asks for a name and not for a
+// paragraph in capitals.
+func (n *keyboardNode) oneShot() { n.st8.shift = false }
+
+// closeLanguages drops the language page.
+func (n *keyboardNode) closeLanguages() { n.st8.langs, n.st8.langTags = nil, nil }
+
+// accentsOf returns the row a long press on k opens, or nil.
+func (n *keyboardNode) accentsOf(k kbKey) []kbOption {
+	if k.cmd != kbChar || k.r == 0 || n.lay == nil || n.lay.accents == nil {
+		return nil
 	}
+	return n.lay.accents[k.r]
+}
+
+// openPopup opens the row of accents opts above the key at index i: its first
+// option, the key's own character, over the key, and the rest to the right of
+// it, or to the left where the keyboard ends.
+func (n *keyboardNode) openPopup(i int, opts []kbOption) {
+	kr := n.rects[n.st8.slot()][i]
+	cell := max(kr.Width(), kbKeyHeight*0.8)
+	w := float32(len(opts))*cell + 2*kbPopupPad
+	h := kbKeyHeight + 2*kbPopupPad
+	x := kr.Min.X - kbPopupPad
+	if right := n.w - n.pad.Right; x+w > right {
+		x = right - w
+	}
+	x = max(x, n.pad.Left)
+	y := max(kr.Min.Y-h-2, 0)
+	n.st8.popup = kbPopup{open: true, opts: opts, rect: geom.Rc(x, y, x+w, y+h), cell: cell}
+}
+
+// optionAt returns the option of the open row under the device space point p.
+// Only the horizontal position counts, and a finger past either end selects
+// the option at that end, so a finger that drifts off the row keeps a choice.
+func (n *keyboardNode) optionAt(ctx *gift.EventContext, p geom.Point) int {
+	pp := &n.st8.popup
+	x := p.X - ctx.DeviceBounds().Min.X - pp.rect.Min.X - kbPopupPad
+	i := int(x / pp.cell)
+	if x < 0 {
+		i = 0
+	}
+	return min(max(i, 0), len(pp.opts)-1)
 }
 
 // keyOf returns the key at the flat index i on the page that is showing.
 func (n *keyboardNode) keyOf(i int) kbKey {
-	rows := n.st8.rows()
+	page := n.st8.pageOf(n.lay)
 	for r := range kbRows {
-		if i < len(rows[r]) {
-			return rows[r][i]
+		if i < len(page.rows[r]) {
+			return page.rows[r][i]
 		}
-		i -= len(rows[r])
+		i -= len(page.rows[r])
 	}
 	return kbKey{}
 }
@@ -1148,52 +1393,56 @@ func (n *keyboardNode) keyOf(i int) kbKey {
 // lives; see [textFieldNode.offsetOf] for why that distinction is not
 // academic.
 func (n *keyboardNode) keyAt(ctx *gift.EventContext, p geom.Point) int {
+	if n.lay == nil {
+		return -1
+	}
 	b := ctx.DeviceBounds()
-	for i := range n.rects {
-		if n.rects[i].Translate(b.Min).Contains(p) {
-			return i
+	rects := &n.rects[n.st8.slot()]
+	page := n.st8.pageOf(n.lay)
+	i := 0
+	for r := range kbRows {
+		for range page.rows[r] {
+			if rects[i].Translate(b.Min).Contains(p) {
+				return i
+			}
+			i++
 		}
 	}
 	return -1
 }
 
-// KeyRectForTest returns the rectangle of the key labelled label on the page
-// that is showing, in the local space of the keyboard node, and whether there
-// is such a key. It reports false while no keyboard is up, which is the answer
-// a test needs: a rectangle from the last keyboard would send a tap into the
-// form behind it. Add the origin of the keyboard node's bounds to it to get a
-// point to press.
+// KeyRectForTest returns the rectangle of a key on the page that is showing,
+// in the local space of the keyboard node, and whether there is such a key.
+// A key is found by its label, such as "a", "?123" or "Français" on the
+// language page, or by the name of a key whose label is a glyph or changes
+// with the layout: "space", "shift", "backspace", "enter", "dismiss", "page"
+// and "language". It reports false while no keyboard is up, which is the
+// answer a test needs: a rectangle from the last keyboard would send a tap
+// into the form behind it. Add the origin of the keyboard node's bounds to it
+// to get a point to press.
 //
 // It exists because a key is not a node: there is nothing for a gifttest
-// selector to find, by the deliberate design of [keyboardNode]. A test adds
-// the origin of the keyboard node's bounds to this and clicks there. It is
+// selector to find, by the deliberate design of [keyboardNode]. It is
 // exported rather than hidden in an export_test file because a *user's* test
 // of a form on a kiosk needs it for exactly the same reason gift's own tests
 // do, and giving them no way to press a key would make the keyboard
 // untestable outside this package.
 func KeyRectForTest(label string) (geom.Rect, bool) {
-	i, ok := kbIndexOf(label)
-	if !ok {
+	n := kbLive
+	if n == nil || n.lay == nil {
 		return geom.Rect{}, false
 	}
-	if kbLive == nil {
-		return geom.Rect{}, false
-	}
-	return kbLive.rects[i], true
-}
-
-func kbIndexOf(label string) (int, bool) {
-	rows := kbState.rows()
+	page := kbState.pageOf(n.lay)
 	i := 0
 	for r := range kbRows {
-		for k := range rows[r] {
-			if rows[r][k].label == label {
-				return i, true
+		for k := range page.rows[r] {
+			if key := &page.rows[r][k]; key.label == label || key.id == label {
+				return n.rects[kbState.slot()][i], true
 			}
 			i++
 		}
 	}
-	return 0, false
+	return geom.Rect{}, false
 }
 
 // --- modifiers ---------------------------------------------------------------

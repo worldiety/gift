@@ -1647,6 +1647,30 @@ Plattform. Felder, die die Systemtastatur nicht bedienen kann (`DateField`,
 die Anwendung sie platziert hat. Ohne Meldung und ohne Schalter fragt kein
 Feld; das ist jeder Desktop, unveraendert.
 
+Nachtrag (04.12.2026): Sprachen. Ein Kiosk wird von einem Besucher nach dem
+anderen benutzt; jeder waehlt womoeglich zu Beginn eine Sprache, und ein Name
+braucht manchmal Buchstaben einer dritten. Die Tastatur hat deshalb Layouts
+fuer Deutsch, Englisch, Franzoesisch, Spanisch, Polnisch, Rumaenisch und
+Russisch, eine Sprachtaste mit Globus, die eine Seite mit den Layouts oeffnet,
+und Akzente auf langen Druck (`EventLongPress`), die innerhalb der Tastatur
+ueber den Tasten darueber gezeichnet werden. Welches Layout ein Feld bekommt,
+sind drei Antworten, die spezifischste gewinnt: der Standard des Geraets
+(`ui.SetKeyboardLanguages`, sonst Deutsch; der Kiosk setzt ihn aus seiner
+Sprache), der Hinweis des Besuchs (`ui.SetKeyboardHint`, von der Anwendung bei
+der Sprachwahl gesetzt) und die Wahl des Nutzers mit der Sprachtaste. Die
+Anwendung besitzt Standard und Hinweis und entscheidet, wann ein Besuch endet
+(`ui.ResetKeyboard`), weil nur sie das weiss. Die Tastatur besitzt die Wahl und
+deren Lebensdauer, weil ausserhalb niemand sie sieht: mit Hinweis endet sie,
+wenn die Tastatur zuklappt, ohne Hinweis bleibt sie bis zum Zuruecksetzen,
+einem neuen Hinweis oder `IdleReset`. Ein Hinweis darf das Zuruecksetzen nach
+Leerlauf nicht selbst ausloesen: er spiegelt die Sprache der Anwendung, und
+ihn unter ihr zu loeschen hinterliesse eine franzoesische Oberflaeche mit
+deutscher Tastatur. Layouts werden als Funktion registriert
+(`ui.RegisterKeyboardLayout`) und erst gebaut, wenn sie angezeigt werden; im
+Speicher liegt nur das angezeigte, die Sprachseite nur, solange sie offen ist.
+Eine Taste mit Akzenten tippt beim Loslassen statt beim Druecken, damit ein
+langer Druck sie noch anbieten kann.
+
 ## 20. Semantische Farben
 
 Es gibt heute keine benannte Farbe. Jede Farbe ist ein Literal an der

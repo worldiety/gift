@@ -29,7 +29,9 @@ type Config struct {
 	Title, Version string
 	// Language is the language of the kiosk; the zero value takes that of
 	// the locale of the system, and English where the kiosk has no texts
-	// in it. See [Kiosk.Bundle] for the texts of the program.
+	// in it. See [Kiosk.Bundle] for the texts of the program. The on-screen
+	// keyboard starts with the layout of this language, or of the system's,
+	// without the fallback to English; see [ui.KeyboardLanguages].
 	Language language.Tag
 
 	// Home is the home screen: the program's own view on the wallpaper,

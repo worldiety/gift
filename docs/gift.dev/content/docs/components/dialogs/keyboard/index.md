@@ -2,9 +2,11 @@
 title: Keyboard
 ---
 
-`ui.OnScreenKeyboard` is gift's own on-screen keyboard for touch kiosks without a hardware keyboard. It has a
-German layout with umlauts and ß, a digit row, a symbol page, shift, space, backspace, enter and a key that puts
-it away. Its keys deliver the same input as a physical keyboard, so a text field cannot tell them apart.
+`ui.OnScreenKeyboard` is gift's own on-screen keyboard for touch kiosks without a hardware keyboard. It has
+layouts for German, English, French, Spanish, Polish, Romanian and Russian, a digit row, a symbol page, shift,
+space, backspace, enter and a key that puts it away. A language key switches the layout, and a long press on a
+letter offers its accents. Its keys deliver the same input as a physical keyboard, so a text field cannot tell
+them apart.
 
 You place the keyboard once, in the window, and turn it on for the whole process. From then on it slides in when
 a text field takes the focus and slides out when the field loses it. While it shows, the rest of the window is
@@ -107,19 +109,101 @@ ui.OnScreenKeyboard().
 	Background(ui.ColorBackground)
 ```
 
-**What it is not.** It is not an IME and has no other layouts, no long-press accents, no arrow keys and no tab.
-A user places the caret by touching the text.
+**What it is not.** It is not an IME: it has no composition for Chinese, Japanese or Korean, no prediction, no
+arrow keys and no tab. A user places the caret by touching the text.
 
 **Testing.** A key is not a node, so a `gifttest` selector cannot find it. `ui.KeyRectForTest(label)` returns
 the rectangle of the key with that label on the page that is showing, relative to the keyboard node; add the
-origin of the keyboard's bounds and tap there. It reports false while no keyboard is up. See
-[Testing](../../../concepts/testing/).
+origin of the keyboard's bounds and tap there. Keys whose label is a glyph or changes with the layout have
+names: `"space"`, `"shift"`, `"backspace"`, `"enter"`, `"dismiss"`, `"page"` and `"language"`. It reports false
+while no keyboard is up. See [Testing](../../../concepts/testing/).
+
+## Languages
+
+The keyboard decides its layout from three answers. The most specific one wins:
+
+| Answer | Who sets it | How long it lasts |
+|---|---|---|
+| The **default** | the deployment, in main, with `ui.SetKeyboardLanguages` | for the process; German unless set |
+| The **hint** | the application, with `ui.SetKeyboardHint`, when a visitor chooses a language | until `ui.ResetKeyboard` or the next hint |
+| The **choice** | the user, with the language key | with a hint, until the keyboard goes down; without one, until the reset, a new hint or the idle reset |
+
+That fits a kiosk that one visitor after another uses. The visitor chooses a language at the start, the
+application sets the hint, and every field of the visit starts with that layout. A visitor whose name has
+letters of another language switches the layout for that field; when the keyboard goes down, the next field
+starts in the language of the visit again. At the end of the visit, or after the application's own timeout, it
+calls `ui.ResetKeyboard` and the next visitor finds the default:
+
+```go
+func main() {
+	ui.SetOnScreenKeyboard(nil, true)
+	ui.SetKeyboardLanguages(nil, ui.KeyboardLanguages{
+		Default:   "de",
+		Offer:     []string{"de", "en", "fr", "pl", "ru"},
+		IdleReset: 2 * time.Minute,
+	})
+	// ...
+}
+
+// When the visitor chooses a language:
+ui.SetKeyboardHint(app, "fr-FR")
+
+// When the visit ends:
+ui.ResetKeyboard(app)
+```
+
+`Default` and the hint take a BCP 47 tag or a locale such as `"pt_BR.UTF-8"`, and the keyboard picks the layout
+that fits best: one for exactly that tag, else one for the same language (`"de-AT"` gets German), else one for
+the keyboards of its countries (the Cyrillic languages get Russian, the languages of central Europe that type on
+QWERTZ get German), else English. A hint only chooses among the offered layouts. `Offer` lists the layouts the
+language key offers, in this order; nil offers all of them, and a single layout leaves the language key out.
+`IdleReset` forgets the user's choice when the keyboard comes up after that long unused; it matters only without
+a hint. `ui.KeyboardLanguage()` reports the tag of the layout in force. The [kiosk](../../../concepts/kiosks/)
+sets the default from its language.
+
+While several layouts are offered, the key with the globe next to `?123` opens a page that lists them by their
+own names, and the space bar names the layout that shows. A long press on a letter opens its accents above it;
+the finger slides to one and lifts to type it. A key with accents therefore types when the finger lifts, the
+others when it touches.
+
+| Layout | Tag | Letters | Long press |
+|---|---|---|---|
+| Deutsch | `de` | QWERTZ with ü, ö, ä, ß | a → ä · o → ö · u → ü · s → ß |
+| English | `en` | QWERTY | none |
+| Français | `fr` | AZERTY | a → à â æ · c → ç · e → é è ê ë · i → î ï · o → ô œ · u → ù û ü · y → ÿ |
+| Español | `es` | QWERTY with ñ | a → á · e → é · i → í · o → ó · u → ú ü · n → ñ · ? → ¿ · ! → ¡ |
+| Polski | `pl` | QWERTY | a → ą · c → ć · e → ę · l → ł · n → ń · o → ó · s → ś · z → ż ź |
+| Română | `ro` | QWERTY | a → ă â · i → î · s → ș · t → ț |
+| Русский | `ru` | ЙЦУКЕН | е → ё · ь → ъ |
+
+**Your own layouts.** `ui.RegisterKeyboardLayout` adds a layout under a tag, or replaces one of gift's. It takes
+the name of the language in itself and a function that returns the letters and the accents. The function runs
+when the keyboard shows the layout, and the keyboard keeps only the layout it shows, so a registered layout
+costs nothing until somebody uses it:
+
+```go
+func init() {
+	ui.RegisterKeyboardLayout("tr", "Türkçe", func() ui.KeyboardLayout {
+		return ui.KeyboardLayout{
+			Letters: [3]string{"qwertyuıopğü", "asdfghjklşi", "zxcvbnmöç"},
+			Accents: map[rune]string{'a': "â", 'u': "û"},
+		}
+	})
+}
+```
+
+A row holds at most twelve letters. Shift gives the capital of each letter, and a letter without one, such as ß,
+stays as it is. The digit row, the symbol page and the bottom row are the same for every layout.
 
 ## API
 
 {{< api "KeyboardView" >}}
 
-{{< api-funcs pkg="ui" names="SetOnScreenKeyboard,OnScreenKeyboardEnabled,OnScreenKeyboardHeight,KeyRectForTest" >}}
+{{< api "KeyboardLanguages" >}}
+
+{{< api "KeyboardLayout" >}}
+
+{{< api-funcs pkg="ui" names="SetOnScreenKeyboard,OnScreenKeyboardEnabled,OnScreenKeyboardHeight,SetKeyboardLanguages,SetKeyboardHint,ResetKeyboard,KeyboardLanguage,RegisterKeyboardLayout,KeyRectForTest" >}}
 
 ## Related
 

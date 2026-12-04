@@ -28,6 +28,12 @@ func keyboardDemo(ctx *gift.Context) gift.View {
 	name := ui.Editor(ctx, "name", "")
 	company := ui.Editor(ctx, "company", "")
 
+	// The language a visitor chooses is the hint for every field of the
+	// visit; the globe key still switches the layout for one field.
+	langs, tags := []string{"Deutsch", "Français", "Русский"}, []string{"de", "fr", "ru"}
+	visit := ctx.State("visit", 0)
+	ctx.OnUnmount("visit", func() { ui.ResetKeyboard(nil) })
+
 	labeled := func(title string, field gift.View) ui.Stack {
 		return ui.VStack(
 			ui.Text(title).FontSize(13).Foreground(ui.ColorSecondaryLabel),
@@ -44,6 +50,10 @@ func keyboardDemo(ctx *gift.Context) gift.View {
 			labeled("Name", ui.TextField(name).Placeholder("Your name")).Flex(1),
 			labeled("Company", ui.TextField(company).Placeholder("Optional")).Flex(1),
 		).Gap(16),
+		labeled("Language of the visit", ui.SegmentedControl(ctx.Read(visit), langs, func(i int) {
+			ui.SetKeyboardHint(nil, tags[i])
+			visit.Set(i)
+		})),
 	).Gap(16).Padding(24)
 
 	// The keyboard is a direct child of the window, aligned to the bottom.

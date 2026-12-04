@@ -9386,6 +9386,18 @@
           }
         ]
       },
+      "KeyboardLanguages": {
+        "synopsis": "KeyboardLanguages is the deployment's choice of layouts for the on-screen keyboard; see SetKeyboardLanguages.",
+        "decl": "type KeyboardLanguages struct {\n\tDefault   string\n\tOffer     []string\n\tIdleReset time.Duration\n}",
+        "constructors": [],
+        "methods": []
+      },
+      "KeyboardLayout": {
+        "synopsis": "KeyboardLayout is the part of an on-screen keyboard layout that differs between languages: the letters and what a long press on them offers.",
+        "decl": "type KeyboardLayout struct {\n\tLetters [3]string\n\tAccents map[rune]string\n}",
+        "constructors": [],
+        "methods": []
+      },
       "KeyboardView": {
         "synopsis": "KeyboardView is gift's own on-screen keyboard.",
         "decl": "type KeyboardView struct {\n\t// Has unexported fields.\n}",
@@ -12368,7 +12380,12 @@
       {
         "name": "KeyRectForTest",
         "signature": "KeyRectForTest(label string) (geom.Rect, bool)",
-        "synopsis": "KeyRectForTest returns the rectangle of the key labelled label on the page that is showing, in the local space of the keyboard node, and whether there is such a key."
+        "synopsis": "KeyRectForTest returns the rectangle of a key on the page that is showing, in the local space of the keyboard node, and whether there is such a key."
+      },
+      {
+        "name": "KeyboardLanguage",
+        "signature": "KeyboardLanguage() string",
+        "synopsis": "KeyboardLanguage returns the tag of the layout the on-screen keyboard shows, or would show if it were up: the user's choice, else the hint's, else the default's."
       },
       {
         "name": "MeasureText",
@@ -12391,6 +12408,16 @@
         "synopsis": "RegisterFont adds a face to the process wide font register under a family, a weight and a style."
       },
       {
+        "name": "RegisterKeyboardLayout",
+        "signature": "RegisterKeyboardLayout(tag, name string, build func() KeyboardLayout)",
+        "synopsis": "RegisterKeyboardLayout makes a layout available to the on-screen keyboard under a BCP 47 language tag, such as \"de\", \"fr\" or \"de-CH\", with name, the name of the language in itself, which the keyboard shows on its space bar and on the page that lists the languages: \"Deutsch\", \"Français\"."
+      },
+      {
+        "name": "ResetKeyboard",
+        "signature": "ResetKeyboard(app *gift.App)",
+        "synopsis": "ResetKeyboard returns the on-screen keyboard to its default: it removes the hint and forgets the layout the user picked."
+      },
+      {
         "name": "SetClipboard",
         "signature": "SetClipboard(c Clipboard)",
         "synopsis": "SetClipboard installs the clipboard implementation for the whole process."
@@ -12404,6 +12431,16 @@
         "name": "SetImagePipeline",
         "signature": "SetImagePipeline(p *asset.Pipeline)",
         "synopsis": "SetImagePipeline installs the application wide image pipeline that Image and every Gallery draw through."
+      },
+      {
+        "name": "SetKeyboardHint",
+        "signature": "SetKeyboardHint(app *gift.App, locale string)",
+        "synopsis": "SetKeyboardHint sets the language a visit is in, as a BCP 47 tag or a locale such as \"fr-CA\" or \"pt_BR.UTF-8\", typically when the visitor chooses the language of the application."
+      },
+      {
+        "name": "SetKeyboardLanguages",
+        "signature": "SetKeyboardLanguages(app *gift.App, l KeyboardLanguages)",
+        "synopsis": "SetKeyboardLanguages sets the layouts of the on-screen keyboard for the whole process and rebuilds app."
       },
       {
         "name": "SetOnScreenKeyboard",

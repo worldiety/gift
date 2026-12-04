@@ -318,18 +318,7 @@ var systemTexts = map[string]i18n.StrHnd{
 // the locale of the system, or English, as far as there are texts in it.
 func languageOf(want language.Tag) language.Tag {
 	if want == language.Und {
-		for _, env := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
-			v := os.Getenv(env)
-			if v == "" || v == "C" || v == "POSIX" {
-				continue
-			}
-			v, _, _ = strings.Cut(v, ".")
-			v, _, _ = strings.Cut(v, "@")
-			if t, err := language.Parse(strings.ReplaceAll(v, "_", "-")); err == nil {
-				want = t
-				break
-			}
-		}
+		want = systemLanguage()
 	}
 	if want == language.Und {
 		return language.English
@@ -340,6 +329,36 @@ func languageOf(want language.Tag) language.Tag {
 		}
 	}
 	return language.English
+}
+
+// systemLanguage is the language of the locale of the system, or Und.
+func systemLanguage() language.Tag {
+	for _, env := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
+		v := os.Getenv(env)
+		if v == "" || v == "C" || v == "POSIX" {
+			continue
+		}
+		v, _, _ = strings.Cut(v, ".")
+		v, _, _ = strings.Cut(v, "@")
+		if t, err := language.Parse(strings.ReplaceAll(v, "_", "-")); err == nil {
+			return t
+		}
+	}
+	return language.Und
+}
+
+// keyboardLanguage is the language the on-screen keyboard starts in: that of
+// the configuration or of the system, before the fallback to the languages
+// the kiosk has texts in, because a French device wants a French keyboard
+// even where its settings are in English.
+func keyboardLanguage(want language.Tag) string {
+	if want == language.Und {
+		want = systemLanguage()
+	}
+	if want == language.Und {
+		return ""
+	}
+	return want.String()
 }
 
 func hasBundle(t language.Tag) bool {

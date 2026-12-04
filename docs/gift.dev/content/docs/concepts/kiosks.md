@@ -232,8 +232,8 @@ the skipped refreshes outnumber the drawn frames by far; if they do not, somethi
 
 ### On-screen keyboard
 
-A kiosk has no native keyboard to raise, so gift draws its own: a German layout with
-umlauts and ß, a digit row and a symbol page. Its keys send the same events as a physical keyboard.
+A kiosk has no native keyboard to raise, so gift draws its own, with layouts for several languages, a digit row
+and a symbol page. Its keys send the same events as a physical keyboard.
 
 It takes two steps. Turn it on once in `main` with `ui.SetOnScreenKeyboard(nil, true)`. Place
 `ui.OnScreenKeyboard()` as a direct child of the [Window](../../components/layout/window/) and align the window to
@@ -247,8 +247,15 @@ it to a command line flag that you set on the device only.
 
 {{< api-funcs pkg="ui" names="SetOnScreenKeyboard,OnScreenKeyboardEnabled,OnScreenKeyboardHeight" >}}
 
-The [Keyboard](../../components/dialogs/keyboard/) page covers placement, modals and the cases in which the
-keyboard covers content.
+The keyboard starts with the layout of the device's language. Where one visitor after another uses the kiosk and
+chooses a language at the start, set that language as the hint with `ui.SetKeyboardHint(app, "fr")`: every field
+of the visit then starts with the French layout, a visitor may switch the layout for one field with the language
+key, and `ui.ResetKeyboard(app)` at the end of the visit, or after your timeout, brings back the default.
+
+{{< api-funcs pkg="ui" names="SetKeyboardLanguages,SetKeyboardHint,ResetKeyboard" >}}
+
+The [Keyboard](../../components/dialogs/keyboard/) page covers placement, modals, the languages and the cases in
+which the keyboard covers content.
 
 ### File picker
 
@@ -357,7 +364,9 @@ The kiosk speaks English and German, through [`github.com/worldiety/i18n`](https
 texts are resources in `i18n.Default` under keys that begin with `gift.kiosk.`, so a program adds a language or
 changes a text there, and `Kiosk.Bundle` gives the program the bundle of the same language for its own texts. The
 date in the status bar and in Control Center, sizes and numbers follow the language; what the system reports in
-its own words, a package's status during an update say, stays as the system says it.
+its own words, a package's status during an update say, stays as the system says it. The on-screen keyboard starts
+with the layout of `Config.Language` or of the locale, without the fallback to English: a French device gets a
+French keyboard even though its settings are in English.
 
 ### No install scripts
 
