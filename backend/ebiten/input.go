@@ -205,6 +205,9 @@ type inputBridge struct {
 	panelPeriod time.Duration
 	contacts    [gift.MaxTouches]contact
 	screen      func() panelMap
+	// outsideW and outsideH are the outside size of the window, as
+	// Ebitengine last handed it to Layout; see [inputBridge.panelScreen].
+	outsideW, outsideH float64
 	// parked is set while the mouse is where the display server's
 	// emulation of the last touch left it, at parkedPos. A cursor that has
 	// not moved since is not a mouse anybody is using.

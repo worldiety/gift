@@ -6833,6 +6833,19 @@ Koordinaten ungedreht auf den Monitor ab.
   quer ueber das hochkant gebaute Panel zieht das Control Center herunter.
 - eventprint-displays dreht nicht mehr, es liest die Drehung fuer die
   Spiegelung und erkennt ihre Aenderung.
+- Nachtrag: Nach einer Drehung zur Laufzeit (270 -> 0 in den Einstellungen)
+  lag der Touch daneben. Nicht die Formel, sondern die Groesse: Ebitengine
+  aktualisiert seine Monitore nur im Monitor-Callback von GLFW, und GLFW
+  meldet Monitore nur beim Kommen und Gehen; `Monitor().Size()` blieb bei
+  1920 x 1200. Im Vollbild bildet das Panel jetzt auf die Aussengroesse ab,
+  die Ebitengine jedem `Layout` uebergibt. Auf dem Pi alle vier Drehungen
+  nach Wechseln zur Laufzeit geprueft (virtuelles Panel, Tipps in
+  Panel-Koordinaten auf die Knoepfe der Drehung).
+- Kalibrieren durch Antippen nach jeder Drehung: nicht noetig, die Drehung
+  ist eine reine Koordinatentransformation. Sinnvoll waere es einmal je
+  Panel, fuer Touch-Controller, die gegenueber dem Bild verdreht,
+  gespiegelt oder verschoben sind (billige HDMI-Panels mit USB-Touch), als
+  Matrix vor der Drehung; nur wenn solche Panels vorkommen.
 
 ### Ein Weg (Konsolidierung)
 

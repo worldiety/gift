@@ -410,7 +410,27 @@ func (b *inputBridge) attachPanel(cfg string, logger *slog.Logger, wake func()) 
 		return
 	}
 	b.panel = openPanel(cfg, b.start, logger, wake)
-	b.screen = ebitenScreen
+	b.screen = b.panelScreen
+}
+
+// panelScreen maps the panel onto the screen the window is on. Full screen,
+// the window is the screen, and its size is the one Ebitengine hands Layout
+// every frame. The size of the monitor that Ebitengine reports is the one it
+// read when the monitor appeared: GLFW reports a monitor only when it comes
+// or goes, so after the settings of a kiosk turned the screen from 270 to 0
+// degrees it still said 1920 by 1200 for a panel of 1200 by 1920, and every
+// finger landed stretched.
+func (b *inputBridge) panelScreen() panelMap {
+	return fullScreenMap(ebitenScreen(), eb.IsFullscreen(), b.outsideW, b.outsideH)
+}
+
+// fullScreenMap is m, onto a window of w by h that fills the screen when
+// full.
+func fullScreenMap(m panelMap, full bool, w, h float64) panelMap {
+	if full && w > 0 && h > 0 {
+		m.w, m.h, m.ox, m.oy = w, h, 0, 0
+	}
+	return m
 }
 
 func (b *inputBridge) detachPanel() {

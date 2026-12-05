@@ -272,3 +272,19 @@ func TestTheTouchPanelTurnsWithTheScreen(t *testing.T) {
 		t.Error("270° was not taken")
 	}
 }
+
+// Full screen, the panel covers the window as it is now: the monitor that
+// Ebitengine reports keeps the size it had before the screen was turned.
+func TestAFullScreenWindowIsWhereThePanelLands(t *testing.T) {
+	stale := panelMap{w: 1920, h: 1200, scale: 1, rot: 0}
+	if m := fullScreenMap(stale, true, 1200, 1920); m.w != 1200 || m.h != 1920 || m.ox != 0 || m.rot != 0 {
+		t.Fatalf("full screen: %+v", m)
+	}
+	win := panelMap{w: 2560, h: 1440, ox: 100, oy: 50, scale: 1}
+	if m := fullScreenMap(win, false, 800, 600); m != win {
+		t.Fatalf("a window keeps the monitor and its position: %+v", m)
+	}
+	if m := fullScreenMap(stale, true, 0, 0); m != stale {
+		t.Fatalf("before the first layout: %+v", m)
+	}
+}

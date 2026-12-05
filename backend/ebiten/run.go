@@ -859,6 +859,9 @@ func (g *game) Layout(outsideWidth, outsideHeight int) (int, int) {
 // framebuffer Ebitengine scales to is unchanged by this, so the scale it
 // applies stays one.
 func (g *game) LayoutF(outsideWidth, outsideHeight float64) (float64, float64) {
+	if g.input != nil && outsideWidth > 0 && outsideHeight > 0 {
+		g.input.outsideW, g.input.outsideH = outsideWidth, outsideHeight
+	}
 	raw := g.monitorScale()
 	// factor follows the outside size into logical pixels, so that a safe
 	// area reported in outside units can follow it too; see
