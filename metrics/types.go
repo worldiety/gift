@@ -253,7 +253,10 @@ type RendererStats struct {
 	SkippedEmptyText   uint64
 	// SkippedNoImage counts image operations whose texture was not resident.
 	SkippedNoImage uint64
-	UnknownKinds   uint64
+	// SkippedOccluded counts operations hidden under an opaque operation
+	// over the whole frame, which were not drawn.
+	SkippedOccluded uint64
+	UnknownKinds    uint64
 
 	// Atlas are the glyph atlas counters.
 	Atlas AtlasStats
@@ -315,7 +318,7 @@ type AtlasStats struct {
 func (s RendererStats) Skipped() uint64 {
 	return s.SkippedNone + s.SkippedTransparent + s.SkippedEmptyBounds +
 		s.SkippedEmptyClip + s.SkippedOutsideClip + s.SkippedZeroStroke +
-		s.SkippedEmptyText + s.SkippedNoImage
+		s.SkippedEmptyText + s.SkippedNoImage + s.SkippedOccluded
 }
 
 // Accounted is Ops + Skipped + UnknownKinds and must equal the number of

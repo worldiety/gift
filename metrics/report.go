@@ -193,6 +193,7 @@ type rendererCounters struct {
 	SkippedZeroStroke  uint64 `json:"skipped_zero_stroke"`
 	SkippedEmptyText   uint64 `json:"skipped_empty_text"`
 	SkippedNoImage     uint64 `json:"skipped_no_image"`
+	SkippedOccluded    uint64 `json:"skipped_occluded"`
 	UnknownKinds       uint64 `json:"unknown_kinds"`
 	// Accounted is Ops + Skipped + UnknownKinds and must equal painted_ops.
 	Accounted uint64 `json:"accounted_ops"`
@@ -466,6 +467,7 @@ func (r *Recorder) emit(kind string) {
 			SkippedZeroStroke:  rs.SkippedZeroStroke,
 			SkippedEmptyText:   rs.SkippedEmptyText,
 			SkippedNoImage:     rs.SkippedNoImage,
+			SkippedOccluded:    rs.SkippedOccluded,
 			UnknownKinds:       rs.UnknownKinds,
 			Accounted:          rs.Accounted(),
 			ShapeDrawCalls:     rs.ShapeDrawCalls,

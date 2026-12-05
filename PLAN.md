@@ -6845,6 +6845,22 @@ Die Werkbank (`cmd/example-kiosk`) ruckelte auf einem Pi 5 mit 10-Zoll-Panel
 - Touch: Die Touch Displays werden abgefragt (17 ms, real 20 bis 28 ms).
   kiosk/system installiert eine udev-Regel, die Touchscreens mit
   `poll`-Attribut auf 4 ms stellt.
+- Verdecken (backend/ebiten/occlusion.go): Der Renderer beginnt einen Frame
+  bei der letzten Op auf oberster Ebene, die den ganzen Frame deckend
+  fuellt (Rechteck, deckender Verlauf, residentes deckendes Bild, ohne
+  Drehung, Radius und Clip). Was davor liegt, wird nicht gezeichnet, nicht
+  als Glas-Hintergrund geplant und nicht als Ebene vorbereitet, und zaehlt
+  als `SkippedOccluded`. Der Fensterhintergrund unter dem Wallpaper faellt
+  so immer weg, bei offener App Home-Screen, Glas und Dock.
+- Statisches Glas (glassstatic.kage): Pixel, die eine Randbreite oder mehr
+  innen liegen, mischen nur Toenung und Hintergrund; Brechung, Rand und
+  Glanz sind dort null, das Ergebnis ist pixelgleich.
+- GPU-Zeit pro Frame (`gpu_stats`, Render-Queue), vorher -> nachher:
+  App minimieren 19,5 -> 14,3 ms (Frames im gleichen Lauf 187 -> 322),
+  Control Center ziehen 17,4 -> 14,6 ms, Zurueckfedern in Settings 9,7 ms.
+  Beim Minimieren bleiben Glas (4,4 ms) und Bilder (2,5 ms) die groessten
+  Posten. Naechster Hebel: Hintergrund und statisches Glas einmal zu einer
+  Textur zusammensetzen, solange sie sich nicht aendern.
 - Was bleibt: Das DSI-Panel haengt am Pi 5 an einem eigenen DRM-Geraet;
   labwc setzt jeden Frame per GPU fuer das Panel um (beim Ziehen 53 bis 70 %
   Last der Render-Queue). Ein Software-Cursor steht bis zur ersten

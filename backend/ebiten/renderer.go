@@ -202,6 +202,8 @@ type Renderer struct {
 	staticBlurs  uint64
 	glassStatic  uint64
 	noStatic     bool
+	// noOcclusion turns occlusion.go off.
+	noOcclusion bool
 	// curOp is the index in the list of the operation being translated.
 	curOp                                    int
 	inThrough                                bool
@@ -257,6 +259,7 @@ type Renderer struct {
 	skipZeroStroke  uint64
 	skipEmptyText   uint64
 	skipNoImage     uint64
+	skipOccluded    uint64
 	unknowns        uint64
 
 	shapeBatches uint64
@@ -705,17 +708,22 @@ func (r *Renderer) Submit(l *render.List) {
 		return
 	}
 	ops := l.Ops()
+	// What an opaque operation over the whole frame hides is not drawn at
+	// all; see occlusion.go.
+	start := r.occluded(l, ops)
+	r.skipOccluded += uint64(start)
+	ops = ops[start:]
 	// Blurred backdrops and changed layers are drawn before the frame
 	// touches its target, and their batches go to their own images, not to
 	// it; see backdrop.go and layers.go.
 	batches := r.frameBatches
 	r.backdrops.reset()
 	r.statics, r.staticNext = r.statics[:0], 0
-	live := r.planBackdrops(l, ops, 0)
-	r.prepareLayers(l, ops, 0, r.frameSize)
+	live := r.planBackdrops(l, ops, start)
+	r.prepareLayers(l, ops, start, r.frameSize)
 	r.frameBatches = batches
 	r.ensureScene(live)
-	r.drawOps(l, ops, 0)
+	r.drawOps(l, ops, start)
 }
 
 // ensureScene redirects the frame into an offscreen when the list contains a
@@ -2104,6 +2112,9 @@ type RendererStats struct {
 	// refuses it never produces one; a non zero value means somebody emitted
 	// an operation for a handle it had not resolved this frame.
 	SkippedNoImage uint64
+	// SkippedOccluded counts operations an opaque operation over the whole
+	// frame hid, which were not drawn; see occlusion.go.
+	SkippedOccluded uint64
 	// SkippedEmptyText counts glyph operations that produced no quad: an
 	// empty range, a run of nothing but spaces, a run entirely outside its
 	// clip, or — the one worth watching — a run whose glyphs the atlas
@@ -2127,7 +2138,7 @@ type RendererStats struct {
 func (s RendererStats) Skipped() uint64 {
 	return s.SkippedNone + s.SkippedTransparent + s.SkippedEmptyBounds +
 		s.SkippedEmptyClip + s.SkippedOutsideClip + s.SkippedZeroStroke +
-		s.SkippedEmptyText + s.SkippedNoImage
+		s.SkippedEmptyText + s.SkippedNoImage + s.SkippedOccluded
 }
 
 // Accounted is Ops + Skipped + UnknownKinds + Layers.Reused +
@@ -2152,6 +2163,7 @@ func (r *Renderer) Stats() RendererStats {
 		SkippedZeroStroke:  r.skipZeroStroke,
 		SkippedEmptyText:   r.skipEmptyText,
 		SkippedNoImage:     r.skipNoImage,
+		SkippedOccluded:    r.skipOccluded,
 		UnknownKinds:       r.unknowns,
 		ShapeBatches:       r.shapeBatches,
 		GlyphBatches:       r.glyphBatches,

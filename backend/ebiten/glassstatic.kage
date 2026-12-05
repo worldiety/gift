@@ -73,32 +73,47 @@ func Fragment(dstPos vec4, src0Pos vec2, color vec4, custom vec4) vec4 {
 		return vec4(0)
 	}
 	band := max(radius, 8.0)
-	e := clamp(1.0+d/band, 0.0, 1.0)
-	e = e * e
-	n := roundBoxNormal(p, half, radius)
+	var out vec4
+	if d <= -band {
+		// The inside, which is almost all of a large pane, one band or
+		// more from the rim: there the refraction below is zero, and so
+		// are the dark line (from one pixel in) and the specular one (from
+		// two and three quarters). What is left is the tint over the
+		// picture, without the normal of the rim and its square root. On a
+		// Raspberry Pi 5 with a 10 inch panel the panes of a home screen
+		// cover most of it, every frame; the result is the same pixel.
+		pos := dstPos.xy - imageDstOrigin()
+		uv := clamp(pos-BackOrigin, vec2(0.5), imageSrc0Size()-vec2(0.5))
+		out = color + imageSrc0UnsafeAt(uv+origin)*(1.0-color.a)
+	} else {
+		e := clamp(1.0+d/band, 0.0, 1.0)
+		e = e * e
+		n := roundBoxNormal(p, half, radius)
 
-	// The displaced sample stays inside the pane, like in glass.kage, so a
-	// pane shows what is under it and not its neighbourhood.
-	size := half * 2.0
-	shifted := clamp(local+n*(refraction*e), vec2(0.5), size-vec2(0.5))
-	pos := dstPos.xy - imageDstOrigin() + (shifted - local)
-	uv := clamp(pos-BackOrigin, vec2(0.5), imageSrc0Size()-vec2(0.5))
-	back := imageSrc0UnsafeAt(uv + origin)
+		// The displaced sample stays inside the pane, like in glass.kage, so
+		// a pane shows what is under it and not its neighbourhood.
+		size := half * 2.0
+		shifted := clamp(local+n*(refraction*e), vec2(0.5), size-vec2(0.5))
+		pos := dstPos.xy - imageDstOrigin() + (shifted - local)
+		uv := clamp(pos-BackOrigin, vec2(0.5), imageSrc0Size()-vec2(0.5))
+		back := imageSrc0UnsafeAt(uv + origin)
 
-	out := color + back*(1.0-color.a)
-	// The edge, as iOS 26 and 27 draw it: not a glow that reaches into the
-	// pane – that made it look like a bulging lens – but two hairlines at
-	// the very rim. Outermost a darker line, about one pixel, that separates
-	// the pane from what is behind it; just inside it a specular line of one
-	// and a half pixels, bright where the rim faces the light at the upper
-	// left and faint on the far side. Both scale with the highlight.
-	inside := -d
-	dark := clamp(1.0-inside, 0.0, 1.0) * highlight * 0.22
-	lit := clamp(1.0-abs(inside-1.75)/1.0, 0.0, 1.0)
-	l := vec2(-0.7071, -0.7071)
-	facing := dot(n, l)
-	k := lit * highlight * (0.18 + 0.62*max(facing, 0.0) + 0.2*max(-facing, 0.0))
-	out = vec4(out.rgb*(1.0-dark), out.a) + vec4(k, k, k, k)
+		out = color + back*(1.0-color.a)
+		// The edge, as iOS 26 and 27 draw it: not a glow that reaches into
+		// the pane – that made it look like a bulging lens – but two
+		// hairlines at the very rim. Outermost a darker line, about one
+		// pixel, that separates the pane from what is behind it; just inside
+		// it a specular line of one and a half pixels, bright where the rim
+		// faces the light at the upper left and faint on the far side. Both
+		// scale with the highlight.
+		inside := -d
+		dark := clamp(1.0-inside, 0.0, 1.0) * highlight * 0.22
+		lit := clamp(1.0-abs(inside-1.75)/1.0, 0.0, 1.0)
+		l := vec2(-0.7071, -0.7071)
+		facing := dot(n, l)
+		k := lit * highlight * (0.18 + 0.62*max(facing, 0.0) + 0.2*max(-facing, 0.0))
+		out = vec4(out.rgb*(1.0-dark), out.a) + vec4(k, k, k, k)
+	}
 	if grain > 0.0 {
 		g := (hash21(floor(local)) - 0.5) * grain * 0.25 * out.a
 		out += vec4(g, g, g, 0)
