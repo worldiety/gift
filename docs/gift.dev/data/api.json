@@ -1821,6 +1821,11 @@
             "synopsis": "SetLayerCache turns the layer cache on, which is the default, or off."
           },
           {
+            "name": "SetOcclusion",
+            "signature": "SetOcclusion(on bool)",
+            "synopsis": "SetOcclusion turns the skipping of what an opaque operation over the whole frame hides on, which is the default, or off: the switch that lets a measurement say what it saves."
+          },
+          {
             "name": "SetStaticBackdrops",
             "signature": "SetStaticBackdrops(on bool)",
             "synopsis": "SetStaticBackdrops turns static backdrops on, which is the default, or off."
@@ -1884,7 +1889,7 @@
       },
       "RendererStats": {
         "synopsis": "RendererStats are the counters of the renderer.",
-        "decl": "type RendererStats struct {\n\tFrames                                                  uint64\n\tBatches                                                 uint64\n\tShapeBatches, GlyphBatches                              uint64\n\tImageBatches                                            uint64\n\tImageOps                                                uint64\n\tVideoOps, VideoDirectOps                                uint64\n\tRoundImageOps                                           uint64\n\tGlyphQuads                                              uint64\n\tShadowOps, ShadowSharpOps                               uint64\n\tGlassOps, GlassReducedOps, GlassFullOps, GlassFallbacks uint64\n\tGlassPasses                                             uint64\n\tGlassDrawCalls                                          uint64\n\tGlassLate                                               uint64\n\tGlassStaticOps, GlassStaticBlurs                        uint64\n\tGlassLevel                                              render.GlassQuality\n\tGlassPinned                                             bool\n\tOps                                                     uint64\n\tSkippedNone                                             uint64\n\tSkippedTransparent                                      uint64\n\tSkippedEmptyBounds                                      uint64\n\tSkippedEmptyClip                                        uint64\n\tSkippedOutsideClip                                      uint64\n\tSkippedZeroStroke                                       uint64\n\tSkippedNoImage                                          uint64\n\tSkippedEmptyText                                        uint64\n\tUnknownKinds                                            uint64\n\tLayers                                                  LayerStats\n}",
+        "decl": "type RendererStats struct {\n\tFrames                                                  uint64\n\tBatches                                                 uint64\n\tShapeBatches, GlyphBatches                              uint64\n\tImageBatches                                            uint64\n\tImageOps                                                uint64\n\tVideoOps, VideoDirectOps                                uint64\n\tRoundImageOps                                           uint64\n\tGlyphQuads                                              uint64\n\tShadowOps, ShadowSharpOps                               uint64\n\tGlassOps, GlassReducedOps, GlassFullOps, GlassFallbacks uint64\n\tGlassPasses                                             uint64\n\tGlassDrawCalls                                          uint64\n\tGlassLate                                               uint64\n\tGlassStaticOps, GlassStaticBlurs                        uint64\n\tGlassLevel                                              render.GlassQuality\n\tGlassPinned                                             bool\n\tOps                                                     uint64\n\tSkippedNone                                             uint64\n\tSkippedTransparent                                      uint64\n\tSkippedEmptyBounds                                      uint64\n\tSkippedEmptyClip                                        uint64\n\tSkippedOutsideClip                                      uint64\n\tSkippedZeroStroke                                       uint64\n\tSkippedNoImage                                          uint64\n\tSkippedOccluded                                         uint64\n\tSkippedEmptyText                                        uint64\n\tUnknownKinds                                            uint64\n\tLayers                                                  LayerStats\n}",
         "constructors": [],
         "methods": [
           {
@@ -2103,6 +2108,11 @@
         "name": "SetSafeArea",
         "signature": "SetSafeArea(in geom.Insets)",
         "synopsis": "SetSafeArea reports the safe area of the window: per edge, how much of the view the system covers or cuts off — the status bar, the navigation bar, the cutout of a camera — in Ebitengine's outside units, which are density independent pixels on Android and points on iOS."
+      },
+      {
+        "name": "SetTouchscreenRotation",
+        "signature": "SetTouchscreenRotation(degrees int)",
+        "synopsis": "SetTouchscreenRotation tells the backend that the screen under the touch panel is turned by degrees, 0, 90, 180 or 270, as the compositor turns it (wlr-randr --transform): the panel reports where a finger is on the glass, which does not turn with the picture."
       },
       {
         "name": "ShapeShaderSource",
