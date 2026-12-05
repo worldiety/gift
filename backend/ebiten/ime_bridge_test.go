@@ -1,3 +1,11 @@
+//go:build !giftgpu
+
+// Not under giftgpu: these tests drive a text field through gifttest, and
+// gifttest's tagged half imports this package to render its goldens. A test
+// of the package itself may not import what imports it, so with the tag the
+// whole package would not build, its GPU tests with it. They need no GPU and
+// run in the plain `go test ./...`.
+
 package ebiten
 
 import (

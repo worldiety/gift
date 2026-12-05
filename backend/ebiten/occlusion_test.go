@@ -22,8 +22,8 @@ func submitOccluded(t *testing.T, l *render.List) RendererStats {
 }
 
 var (
-	red  = render.RGB(255, 0, 0)
-	blue = render.RGB(0, 0, 255)
+	opRed  = render.RGB(255, 0, 0)
+	opBlue = render.RGB(0, 0, 255)
 )
 
 // An app over the home screen: what lies under its opaque background over
@@ -31,13 +31,13 @@ var (
 func TestWhatAnOpaqueFillOverTheFrameHidesIsNotDrawn(t *testing.T) {
 	var l render.List
 	l.Reset()
-	l.Add(render.Op{Kind: render.OpFillRect, Bounds: geom.Rc(0, 0, 100, 100), Color: blue}) // the window
-	l.Add(render.Op{Kind: render.OpFillRoundRect, Bounds: geom.Rc(10, 10, 60, 60), Color: red, CornerRadius: 8})
+	l.Add(render.Op{Kind: render.OpFillRect, Bounds: geom.Rc(0, 0, 100, 100), Color: opBlue}) // the window
+	l.Add(render.Op{Kind: render.OpFillRoundRect, Bounds: geom.Rc(10, 10, 60, 60), Color: opRed, CornerRadius: 8})
 	inner := l.BeginLayer(7, geom.Rc(0, 0, 50, 50), 0, 1)
-	l.Add(render.Op{Kind: render.OpFillRect, Bounds: geom.Rc(0, 0, 50, 50), Color: red, Xform: inner})
+	l.Add(render.Op{Kind: render.OpFillRect, Bounds: geom.Rc(0, 0, 50, 50), Color: opRed, Xform: inner})
 	l.EndLayer()
-	l.Add(render.Op{Kind: render.OpFillRect, Bounds: geom.Rc(-5, -5, 105, 105), Color: blue}) // the app
-	l.Add(render.Op{Kind: render.OpFillRoundRect, Bounds: geom.Rc(20, 20, 40, 40), Color: red, CornerRadius: 4})
+	l.Add(render.Op{Kind: render.OpFillRect, Bounds: geom.Rc(-5, -5, 105, 105), Color: opBlue}) // the app
+	l.Add(render.Op{Kind: render.OpFillRoundRect, Bounds: geom.Rc(20, 20, 40, 40), Color: opRed, CornerRadius: 4})
 	s := submitOccluded(t, &l)
 	if s.SkippedOccluded != 4 {
 		t.Fatalf("SkippedOccluded = %d, want the window, the card and the layer with its fill: %+v", s.SkippedOccluded, s)
@@ -53,12 +53,12 @@ func TestAnOpaqueGradientHidesAndAFadingOneDoesNot(t *testing.T) {
 	for _, c := range []struct {
 		to   render.Color
 		want uint64
-	}{{red, 1}, {render.RGBA(255, 0, 0, 128), 0}} {
+	}{{opRed, 1}, {render.RGBA(255, 0, 0, 128), 0}} {
 		var l render.List
 		l.Reset()
-		l.Add(render.Op{Kind: render.OpFillRect, Bounds: geom.Rc(0, 0, 100, 100), Color: blue})
-		m := l.AddMaterial(render.LinearGradient(blue, c.to).Material())
-		l.Add(render.Op{Kind: render.OpFillRect, Bounds: geom.Rc(0, 0, 100, 100), Color: blue, Material: m})
+		l.Add(render.Op{Kind: render.OpFillRect, Bounds: geom.Rc(0, 0, 100, 100), Color: opBlue})
+		m := l.AddMaterial(render.LinearGradient(opBlue, c.to).Material())
+		l.Add(render.Op{Kind: render.OpFillRect, Bounds: geom.Rc(0, 0, 100, 100), Color: opBlue, Material: m})
 		if s := submitOccluded(t, &l); s.SkippedOccluded != c.want {
 			t.Errorf("to %v: SkippedOccluded = %d, want %d", c.to, s.SkippedOccluded, c.want)
 		}
@@ -73,32 +73,32 @@ func TestWhatDoesNotCoverTheFrameOpaquelyHidesNothing(t *testing.T) {
 			l.Add(render.Op{Kind: render.OpFillRect, Bounds: geom.Rc(0, 0, 100, 100), Color: half})
 		},
 		"rounded": func(l *render.List) {
-			l.Add(render.Op{Kind: render.OpFillRect, Bounds: geom.Rc(0, 0, 100, 100), Color: blue, CornerRadius: 1})
+			l.Add(render.Op{Kind: render.OpFillRect, Bounds: geom.Rc(0, 0, 100, 100), Color: opBlue, CornerRadius: 1})
 		},
 		"short of the edge": func(l *render.List) {
-			l.Add(render.Op{Kind: render.OpFillRect, Bounds: geom.Rc(0, 0, 100, 99.5), Color: blue})
+			l.Add(render.Op{Kind: render.OpFillRect, Bounds: geom.Rc(0, 0, 100, 99.5), Color: opBlue})
 		},
 		"clipped": func(l *render.List) {
 			c := l.PushClip(geom.Rc(0, 0, 50, 100))
-			l.Add(render.Op{Kind: render.OpFillRect, Bounds: geom.Rc(0, 0, 100, 100), Color: blue, Clip: c})
+			l.Add(render.Op{Kind: render.OpFillRect, Bounds: geom.Rc(0, 0, 100, 100), Color: opBlue, Clip: c})
 			l.PopClip()
 		},
 		"turned": func(l *render.List) {
 			x := l.PushXform(geom.Rotate(0.1))
-			l.Add(render.Op{Kind: render.OpFillRect, Bounds: geom.Rc(-50, -50, 200, 200), Color: blue, Xform: x})
+			l.Add(render.Op{Kind: render.OpFillRect, Bounds: geom.Rc(-50, -50, 200, 200), Color: opBlue, Xform: x})
 		},
 		"a picture that is not resident": func(l *render.List) {
-			l.Add(render.Op{Kind: render.OpImage, Bounds: geom.Rc(0, 0, 100, 100), Color: blue, Image: 3})
+			l.Add(render.Op{Kind: render.OpImage, Bounds: geom.Rc(0, 0, 100, 100), Color: opBlue, Image: 3})
 		},
 		"in a layer": func(l *render.List) {
 			inner := l.BeginLayer(9, geom.Rc(0, 0, 100, 100), 0, 1)
-			l.Add(render.Op{Kind: render.OpFillRect, Bounds: geom.Rc(0, 0, 100, 100), Color: blue, Xform: inner})
+			l.Add(render.Op{Kind: render.OpFillRect, Bounds: geom.Rc(0, 0, 100, 100), Color: opBlue, Xform: inner})
 			l.EndLayer()
 		},
 	} {
 		var l render.List
 		l.Reset()
-		l.Add(render.Op{Kind: render.OpFillRect, Bounds: geom.Rc(10, 10, 20, 20), Color: red})
+		l.Add(render.Op{Kind: render.OpFillRect, Bounds: geom.Rc(10, 10, 20, 20), Color: opRed})
 		add(&l)
 		if s := submitOccluded(t, &l); s.SkippedOccluded != 0 {
 			t.Errorf("%s hid %d ops", name, s.SkippedOccluded)
@@ -110,8 +110,8 @@ func TestWhatDoesNotCoverTheFrameOpaquelyHidesNothing(t *testing.T) {
 func TestOcclusionCanBeTurnedOff(t *testing.T) {
 	var l render.List
 	l.Reset()
-	l.Add(render.Op{Kind: render.OpFillRect, Bounds: geom.Rc(10, 10, 20, 20), Color: red})
-	l.Add(render.Op{Kind: render.OpFillRect, Bounds: geom.Rc(0, 0, 100, 100), Color: blue})
+	l.Add(render.Op{Kind: render.OpFillRect, Bounds: geom.Rc(10, 10, 20, 20), Color: opRed})
+	l.Add(render.Op{Kind: render.OpFillRect, Bounds: geom.Rc(0, 0, 100, 100), Color: opBlue})
 	r, _ := newHeadlessRenderer(t)
 	r.SetOcclusion(false)
 	r.BeginFrame(geom.Sz(100, 100))

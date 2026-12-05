@@ -203,6 +203,12 @@ func edgeShare(img image.Image) (float64, int) {
 // density existed, so exact equality against them — every byte of every
 // channel — is the statement that the 1x frame did not move at all.
 //
+// They were rewritten once since, on purpose: the label is light text on a
+// dark background, whose coverage the glyph atlas now corrects before upload
+// (see textTone in backend/ebiten/atlas.go). That moved the 1x frame by
+// design, and the committed file moved with it; what this test guards from
+// there on is that nothing moves it by accident.
+//
 // # Why it refuses to run under GIFT_UPDATE_GOLDEN
 //
 // Because otherwise the guarantee is a circle, and it was one until WU-AA.
