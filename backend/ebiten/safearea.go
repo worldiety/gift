@@ -132,7 +132,7 @@ type safeAreaState struct {
 	// clamped to.
 	report *geom.Insets
 	factor float64
-	w, h   int
+	w, h   float64
 
 	// applies counts the applications that reached the App, for the tests
 	// that pin that an unchanged tick does not.
@@ -167,15 +167,15 @@ func (g *game) applySafeArea() {
 	if !(f > 0) {
 		f = 1
 	}
-	if s.applied && p == s.report && f == s.factor && g.w == s.w && g.h == s.h {
+	if s.applied && p == s.report && f == s.factor && g.vw == s.w && g.vh == s.h {
 		return
 	}
-	s.applied, s.report, s.factor, s.w, s.h = true, p, f, g.w, g.h
+	s.applied, s.report, s.factor, s.w, s.h = true, p, f, g.vw, g.vh
 	s.applies++
 
 	var in geom.Insets
 	if p != nil {
-		w, h := float64(g.w), float64(g.h)
+		w, h := g.vw, g.vh
 		in = geom.Insets{
 			Top:    float32(clampEdge(float64(p.Top)*f, h)),
 			Right:  float32(clampEdge(float64(p.Right)*f, w)),

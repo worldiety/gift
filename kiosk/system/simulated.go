@@ -24,16 +24,18 @@ func Simulated(delay time.Duration) System {
 type simulated struct {
 	delay time.Duration
 
-	mu        sync.Mutex
-	hostname  string
-	ifaces    []Interface
-	networks  []AccessPoint
-	known     []string
-	updates   []Package
-	startup   Startup
-	display   Display
-	clock     Clock
-	temporary int64
+	mu       sync.Mutex
+	hostname string
+	ifaces   []Interface
+	networks []AccessPoint
+	known    []string
+	updates  []Package
+	// kernelDone is set once a distribution upgrade installed its kernel.
+	kernelDone bool
+	startup    Startup
+	display    Display
+	clock      Clock
+	temporary  int64
 }
 
 func (s *simulated) reset() {
@@ -62,6 +64,7 @@ func (s *simulated) reset() {
 		{SSID: "DIRECT-5C-Drucker", Strength: 18, Secured: true},
 	}
 	s.known = []string{"Werkstatt", "Lager"}
+	s.kernelDone = false
 	s.updates = []Package{
 		{Name: "raspi-firmware", Current: "1:1.20260914-1", Candidate: "1:1.20261021-1"},
 		{Name: "linux-image-rpi-2712", Current: "1:6.12.62-1+rpt1", Candidate: "1:6.18.50-1+rpt1"},
@@ -285,19 +288,38 @@ func (c *simChange) Revert(_ context.Context) error {
 	return nil
 }
 
-func (s *simulated) CheckUpdates(ctx context.Context) ([]Package, error) {
+func (s *simulated) CheckUpdates(ctx context.Context, kind UpdateKind) ([]Package, error) {
 	if err := s.wait(ctx, 2*s.delay); err != nil {
 		return nil, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return slices.Clone(s.updates), nil
+	return s.pending(kind), nil
 }
 
-func (s *simulated) InstallUpdates(ctx context.Context, progress func(Progress)) error {
+// pending is what an installation of kind would change: the updates, and
+// for a distribution upgrade the kernel of the distribution as well, which
+// replaces the one before. s.mu is held.
+func (s *simulated) pending(kind UpdateKind) []Package {
+	out := slices.Clone(s.updates)
+	if kind == DistributionUpgrade && !s.kernelDone {
+		out = append(out,
+			Package{Name: "linux-image-6.18.50+rpt-rpi-2712", Candidate: "1:6.18.50-1+rpt1"},
+			Package{Name: "linux-image-6.12.47+rpt-rpi-2712", Current: "1:6.12.47-1+rpt1", Remove: true})
+	}
+	return out
+}
+
+func (s *simulated) InstallUpdates(ctx context.Context, kind UpdateKind, progress func(Progress)) error {
 	s.mu.Lock()
-	pkgs := slices.Clone(s.updates)
+	pkgs := s.pending(kind)
 	s.mu.Unlock()
+	if len(pkgs) == 0 {
+		if progress != nil {
+			progress(Progress{Fraction: 1, Status: "Done"})
+		}
+		return nil
+	}
 	steps := 2 * len(pkgs)
 	for i := range steps {
 		status := "Downloading " + pkgs[i%len(pkgs)].Name
@@ -316,6 +338,9 @@ func (s *simulated) InstallUpdates(ctx context.Context, progress func(Progress))
 	}
 	s.mu.Lock()
 	s.updates = nil
+	if kind == DistributionUpgrade {
+		s.kernelDone = true
+	}
 	s.mu.Unlock()
 	return nil
 }

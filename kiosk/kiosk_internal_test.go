@@ -4,8 +4,11 @@ import (
 	"golang.org/x/text/language"
 	"net/netip"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
+
+	"github.com/worldiety/gift/kiosk/system"
 )
 
 func TestThePINLocksOutAsIOSDoesAndSurvivesARestart(t *testing.T) {
@@ -102,5 +105,40 @@ func TestTheGlassIsKeptInPercent(t *testing.T) {
 	// Clear is the least tint there is, not the default.
 	if g := openStore(path).glass(); g.tint != 0.01 || !g.solid {
 		t.Fatalf("the glass came back as %+v", g)
+	}
+}
+
+// A panel gets the density of how fine it is, one logical pixel to every
+// 1/132 inch, rounded to a quarter, and no less than 360 logical pixels on
+// its shorter side.
+func TestAPanelGetsTheDensityOfHowFineItIs(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		d    system.Display
+		want float64
+	}{
+		{"7 inch, 800 by 480", system.Display{Width: 800, Height: 480, WidthMM: 154, HeightMM: 86}, 1},
+		{"10 inch, 1280 by 800", system.Display{Width: 1280, Height: 800, WidthMM: 217, HeightMM: 136}, 1.25},
+		{"10 inch, 1200 by 1920", system.Display{Width: 1920, Height: 1200, WidthMM: 216, HeightMM: 135}, 1.75},
+		{"7 inch, 720 by 1280", system.Display{Width: 1280, Height: 720, WidthMM: 155, HeightMM: 87}, 1.5},
+		{"5 inch, 720 by 1280", system.Display{Width: 720, Height: 1280, WidthMM: 62, HeightMM: 110}, 2},
+		{"unknown size", system.Display{Width: 1920, Height: 1080}, 0},
+	} {
+		if got := densityFor(c.d); got != c.want {
+			t.Errorf("%s: %v pixels per inch give %v, want %v", c.name, c.d.PixelsPerInch(), got, c.want)
+		}
+	}
+}
+
+// The settings offer two quarters on either side of the panel's own, as
+// long as the screen keeps 360 logical pixels on its shorter side.
+func TestTheSettingsOfferQuartersAroundThePanelsOwnScale(t *testing.T) {
+	panel := system.Display{Width: 1920, Height: 1200, WidthMM: 216, HeightMM: 135}
+	if got, want := scaleSteps(panel, 1.75), []float64{1.25, 1.5, 1.75, 2, 2.25}; !slices.Equal(got, want) {
+		t.Errorf("10 inch at 1.75: %v, want %v", got, want)
+	}
+	small := system.Display{Width: 800, Height: 480, WidthMM: 154, HeightMM: 86}
+	if got, want := scaleSteps(small, 1), []float64{1, 1.25}; !slices.Equal(got, want) {
+		t.Errorf("7 inch at 1: %v, want %v", got, want)
 	}
 }

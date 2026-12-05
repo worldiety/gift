@@ -19,18 +19,7 @@ import (
 // configuration files the administrator changed kept.
 var aptEnv = []string{"DEBIAN_FRONTEND=noninteractive", "NEEDRESTART_MODE=a", "APT_LISTCHANGES_FRONTEND=none"}
 
-// upgradeVerb is what installs the updates. Raspberry Pi OS changes the
-// dependencies of its packages more often than Debian and asks for
-// full-upgrade; elsewhere upgrade with new packages is the conservative
-// choice, which never removes one.
-func (s *linuxSystem) upgradeVerb() []string {
-	if s.plat.Kind == RaspberryPiOS {
-		return []string{"full-upgrade"}
-	}
-	return []string{"upgrade", "--with-new-pkgs"}
-}
-
-func (s *linuxSystem) CheckUpdates(ctx context.Context) ([]Package, error) {
+func (s *linuxSystem) CheckUpdates(ctx context.Context, kind UpdateKind) ([]Package, error) {
 	if !s.plat.Root {
 		return nil, ErrReadOnly
 	}
@@ -40,7 +29,7 @@ func (s *linuxSystem) CheckUpdates(ctx context.Context) ([]Package, error) {
 	if _, err := run(ctx, aptEnv, "apt-get", "-q", "-o", "DPkg::Lock::Timeout=120", "update"); err != nil {
 		return nil, err
 	}
-	args := append([]string{"-s", "-q", "-o", "Debug::NoLocking=1"}, s.upgradeVerb()...)
+	args := append([]string{"-s", "-q", "-o", "Debug::NoLocking=1"}, upgradeVerb(kind)...)
 	out, err := run(ctx, aptEnv, "apt-get", args...)
 	if err != nil {
 		return nil, err
@@ -48,14 +37,14 @@ func (s *linuxSystem) CheckUpdates(ctx context.Context) ([]Package, error) {
 	return parseAptSimulation(out), nil
 }
 
-func (s *linuxSystem) InstallUpdates(ctx context.Context, progress func(Progress)) error {
+func (s *linuxSystem) InstallUpdates(ctx context.Context, kind UpdateKind, progress func(Progress)) error {
 	if !s.plat.Root {
 		return ErrReadOnly
 	}
 	release := s.inhibit("Installing updates")
 	defer release()
 	args := append([]string{"-y", "-q", "-o", "DPkg::Lock::Timeout=600", "-o", "APT::Status-Fd=3",
-		"-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"}, s.upgradeVerb()...)
+		"-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"}, upgradeVerb(kind)...)
 	return runWithStatus(ctx, progress, "apt-get", args...)
 }
 

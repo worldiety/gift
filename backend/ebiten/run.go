@@ -349,15 +349,17 @@ type Config struct {
 	NoInput bool
 
 	// Density, when positive, replaces the density the monitor reports. A
-	// Raspberry Pi reports 1 for every panel, which is right for a 7 inch
-	// one and makes everything too small on a 5 inch one of the same 1280
-	// by 720 pixels; package kiosk sets 2 there. It is rounded as every
-	// density is; see [gift.App.SetDensity].
+	// Raspberry Pi reports 1 for every panel, which is too small for a
+	// finger on a panel of 200 pixels per inch and more; package kiosk sets
+	// the density by the panel's pixels per inch and the scale of its
+	// settings. It is a chosen density, rounded to a quarter and rendered
+	// at the pixels of the screen; see [gift.App.SetChosenDensity].
 	//
 	// A scale in .wdygift/config.json in the home directory, {"scale": 2},
-	// replaces both: it is the person's word on a display the desktop gets
+	// replaces it: it is the person's word on a display the desktop gets
 	// wrong, for every gift application. Read once, when Run starts.
-	// Android and iOS have no such file; it is not read there.
+	// Android and iOS have no such file; it is not read there. [SetDensity]
+	// replaces both while the program runs.
 	Density float64
 
 	// SafeArea is a safe area that is always there, in logical pixels: the
@@ -587,6 +589,8 @@ func newSession(app *gift.App, cfg Config) (*session, error) {
 		direct:    cfg.DirectToScreen,
 		w:         w,
 		h:         h,
+		vw:        float64(w),
+		vh:        float64(h),
 
 		systemScale: newSystemScale(),
 		density:     cfg.density(),
@@ -710,6 +714,10 @@ type game struct {
 
 	w, h     int
 	lastDraw time.Time
+	// vw and vh are the viewport in logical pixels as it is handed to
+	// [gift.App.Update]: w and h, or, at a chosen density, the screen
+	// divided by it, which need not be whole. See [game.LayoutF].
+	vw, vh float64
 
 	// onDemand is [Config.DrawOnDemand]. drawnSize is the screen size of the
 	// frame last drawn, drawn the number of frames drawn and skipped the
@@ -761,7 +769,8 @@ type game struct {
 	systemScale func() float64
 
 	// density is the density that replaces the monitor's: the user's
-	// scale or [Config.Density]; see [Config.density].
+	// scale or [Config.Density]; see [Config.density]. [SetDensity]
+	// replaces it while the program runs; see [game.chosenDensity].
 	density float64
 
 	// outsideToLogical is the factor from Ebitengine's outside units to
@@ -840,6 +849,11 @@ func (g *game) Layout(outsideWidth, outsideHeight int) (int, int) {
 // external one changes the factor without any other notification. The cost is
 // one method call and a float compare per frame.
 //
+// A density of the application's own, [Config.Density], the user's scale or
+// [SetDensity], is a chosen one: [gift.App.SetChosenDensity] rounds it to a
+// quarter, and the size returned is the screen's own pixels, so that a
+// chosen 1.75 is rendered natively and not resampled.
+//
 // # What a fractional factor produces
 //
 // A monitor reporting 1.5 is rounded to 2, so this returns twice the outside
@@ -875,23 +889,68 @@ func (g *game) LayoutF(outsideWidth, outsideHeight float64) (float64, float64) {
 			raw = s
 		}
 	}
-	// A density of the application's own keeps the physical size of the
-	// screen, outside times raw, and divides it into fewer logical pixels.
-	if g.density > 0 && raw > 0 {
-		outsideWidth *= raw / g.density
-		outsideHeight *= raw / g.density
-		factor *= raw / g.density
-		raw = g.density
-	}
-	g.outsideToLogical = factor
 	// Here, on the main thread, where the X server and Windows are asked
 	// which display the window is on, and at most every two seconds.
 	g.display.poll(time.Now())
+	// A density of the application's own keeps the physical size of the
+	// screen, outside times raw, and divides it into fewer logical pixels.
+	// The viewport is that size divided by the density as it is, whole or
+	// not, so that the frame is exactly the screen: at 1.75 a panel of 1920
+	// pixels is 1097.14 logical ones, and a viewport of 1097 would leave a
+	// column of the screen that no background covers.
+	if chosen := g.chosenDensity(); chosen > 0 && raw > 0 {
+		d := float64(g.app.SetChosenDensity(chosen))
+		g.outsideToLogical = factor * raw / d
+		if outsideWidth > 0 && outsideHeight > 0 {
+			g.vw, g.vh = outsideWidth*raw/d, outsideHeight*raw/d
+			g.w, g.h = int(g.vw), int(g.vh)
+		}
+		return wholeIfClose(g.vw * d), wholeIfClose(g.vh * d)
+	}
+	g.outsideToLogical = factor
 	if outsideWidth > 0 && outsideHeight > 0 {
 		g.w, g.h = int(outsideWidth), int(outsideHeight)
+		g.vw, g.vh = float64(g.w), float64(g.h)
 	}
 	d := float64(g.app.SetDensity(raw))
 	return float64(g.w) * d, float64(g.h) * d
+}
+
+// wholeIfClose returns v as the whole number it is up to the rounding of
+// a division and a multiplication. Ebitengine rounds the screen size of
+// LayoutF up, and 1097.142857 times 1.75 may come out a hair above 1920.
+func wholeIfClose(v float64) float64 {
+	if r := math.Round(v); math.Abs(v-r) < 1e-6 {
+		return r
+	}
+	return v
+}
+
+// densityChoice is the density of [SetDensity], as the bits of a float64;
+// zero is none.
+var densityChoice atomic.Uint64
+
+// SetDensity replaces the density of [Config.Density], and of the scale of
+// the user configuration, while the program runs: the scale a kiosk's
+// settings offer, as macOS offers "Larger Text" and "More Space". It is a
+// chosen density, rounded to a quarter by [gift.StepDensity]; zero returns
+// to what Run started with. It takes effect at the next frame, from any
+// goroutine, and lays the application out anew at the size the screen has
+// at that density.
+func SetDensity(density float64) {
+	if math.IsNaN(density) || density < 0 {
+		density = 0
+	}
+	densityChoice.Store(math.Float64bits(density))
+}
+
+// chosenDensity is the density that replaces the monitor's this frame: the
+// one of [SetDensity], else [game.density]; zero for the monitor's own.
+func (g *game) chosenDensity() float64 {
+	if d := math.Float64frombits(densityChoice.Load()); d > 0 {
+		return d
+	}
+	return g.density
 }
 
 // monitorScale is the raw device scale factor of the monitor the window is
@@ -959,7 +1018,7 @@ func (g *game) Update() error {
 	// comparison; see [game.applySafeArea].
 	g.applySafeArea()
 
-	err := g.app.Update(geom.Sz(float32(g.w), float32(g.h)))
+	err := g.app.Update(geom.Sz(float32(g.vw), float32(g.vh)))
 	g.answerDrops()
 	backBusy := false
 	if err == nil {

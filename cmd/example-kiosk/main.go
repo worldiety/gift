@@ -75,7 +75,7 @@ func main() {
 			// new shift without leaving the shop floor.
 			{Title: "New Shift", Icon: outline.Refresh, Guided: true, Action: w.newShift},
 		},
-		Updates: kiosk.Updates{System: true, Release: true},
+		Updates: kiosk.Updates{System: true, Distribution: true, Release: true},
 		PIN:     *pin,
 		Width:   *width, Height: *height,
 		Language: language.Make(*lang),

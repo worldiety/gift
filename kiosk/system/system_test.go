@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/netip"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -71,6 +72,25 @@ Conf libc6 (2.41-12+deb13u1 Debian-Security:13/stable-security [arm64])
 		{Name: "linux-image-rpi-2712", Candidate: "1:6.18.50-1+rpt1"}}
 	if !reflect.DeepEqual(ps, want) {
 		t.Fatalf("%+v", ps)
+	}
+}
+
+// A distribution upgrade also removes packages, which the simulation names
+// with Remv.
+func TestADistributionUpgradeListsWhatItRemoves(t *testing.T) {
+	ps := parseAptSimulation(`Remv linux-image-6.12.47+rpt-rpi-2712 [1:6.12.47-1+rpt1]
+Inst linux-image-6.18.50+rpt-rpi-2712 (1:6.18.50-1+rpt1 Raspberry Pi Foundation:stable [arm64])
+`)
+	want := []Package{{Name: "linux-image-6.12.47+rpt-rpi-2712", Current: "1:6.12.47-1+rpt1", Remove: true},
+		{Name: "linux-image-6.18.50+rpt-rpi-2712", Candidate: "1:6.18.50-1+rpt1"}}
+	if !reflect.DeepEqual(ps, want) {
+		t.Fatalf("%+v", ps)
+	}
+	if got := upgradeVerb(PackageUpdates); !slices.Equal(got, []string{"upgrade", "--with-new-pkgs"}) {
+		t.Errorf("package updates run %v", got)
+	}
+	if got := upgradeVerb(DistributionUpgrade); !slices.Equal(got, []string{"dist-upgrade"}) {
+		t.Errorf("the distribution upgrade runs %v", got)
 	}
 }
 

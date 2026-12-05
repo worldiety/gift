@@ -143,8 +143,13 @@ const (
 // Updates says which updates of the operating system the settings offer.
 // Nothing is offered unless it is allowed here.
 type Updates struct {
-	// System offers the updates of the operating system's packages.
+	// System offers the updates of the operating system's packages, apt
+	// upgrade: newer versions, never removing a package.
 	System bool
+	// Distribution offers the distribution upgrade, apt dist-upgrade, which
+	// also installs and removes what changed dependencies ask for, as a new
+	// kernel.
+	Distribution bool
 	// Release offers an upgrade to a new release of the operating system,
 	// where the system supports one in place.
 	Release bool
@@ -270,6 +275,10 @@ type Kiosk struct {
 
 	// dark is whether the theme installed last is dark.
 	dark bool
+
+	// scaled is set when Run gave the screen the density of the panel or of
+	// the settings, so that the settings change it while it runs.
+	scaled bool
 }
 
 // Appearance is how the kiosk looks, as its settings chose it.
@@ -350,6 +359,9 @@ type frame struct {
 	// and glass the glass.
 	appearance *gift.State[string]
 	glass      *gift.State[glassPref]
+	// scale is the density the settings chose for the screen, 0 for the
+	// panel's own.
+	scale *gift.State[float64]
 	// guided is the app of guided access, if any, and ending whether the
 	// question to end it is asked, where there is no PIN to ask for;
 	// guidedCfg is how guided access was started.
@@ -396,6 +408,9 @@ func New(cfg Config) (*Kiosk, error) {
 	}
 	if cfg.DataDir == "" {
 		cfg.DataDir = defaultDataDir(cfg.Name, cfg.System.Platform().Root)
+	}
+	if _, err := ResetIfRequested(cfg.DataDir); err != nil {
+		return nil, fmt.Errorf("kiosk: factory reset: %w", err)
 	}
 	k := &Kiosk{cfg: cfg, sys: cfg.System}
 	k.store = openStore(filepath.Join(cfg.DataDir, "kiosk.json"))

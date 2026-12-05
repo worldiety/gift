@@ -35,8 +35,12 @@ func (otherSystem) Forget(context.Context, string) error                { return
 func (otherSystem) Configure(context.Context, string, IPConfig) (Change, error) {
 	return nil, ErrReadOnly
 }
-func (otherSystem) CheckUpdates(context.Context) ([]Package, error)      { return nil, ErrReadOnly }
-func (otherSystem) InstallUpdates(context.Context, func(Progress)) error { return ErrReadOnly }
+func (otherSystem) CheckUpdates(context.Context, UpdateKind) ([]Package, error) {
+	return nil, ErrReadOnly
+}
+func (otherSystem) InstallUpdates(context.Context, UpdateKind, func(Progress)) error {
+	return ErrReadOnly
+}
 func (otherSystem) Release(context.Context) (Release, error)             { return Release{}, ErrReadOnly }
 func (otherSystem) UpgradeRelease(context.Context, func(Progress)) error { return ErrReadOnly }
 func (otherSystem) Reboot(context.Context) error                         { return ErrReadOnly }

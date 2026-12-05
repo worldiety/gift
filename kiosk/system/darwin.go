@@ -147,8 +147,12 @@ func (s *darwinSystem) Forget(context.Context, string) error                { re
 func (s *darwinSystem) Configure(context.Context, string, IPConfig) (Change, error) {
 	return nil, ErrReadOnly
 }
-func (s *darwinSystem) CheckUpdates(context.Context) ([]Package, error)      { return nil, ErrReadOnly }
-func (s *darwinSystem) InstallUpdates(context.Context, func(Progress)) error { return ErrReadOnly }
+func (s *darwinSystem) CheckUpdates(context.Context, UpdateKind) ([]Package, error) {
+	return nil, ErrReadOnly
+}
+func (s *darwinSystem) InstallUpdates(context.Context, UpdateKind, func(Progress)) error {
+	return ErrReadOnly
+}
 func (s *darwinSystem) Release(context.Context) (Release, error)             { return Release{}, ErrReadOnly }
 func (s *darwinSystem) UpgradeRelease(context.Context, func(Progress)) error { return ErrReadOnly }
 func (s *darwinSystem) Reboot(context.Context) error                         { return ErrReadOnly }

@@ -1267,6 +1267,9 @@ Wachstum hier bemerkt und begruendet, statt im Code zu passieren.
   weil Abschnitt 4 ab Zeile 189 dagegen argumentiert und dieses Argument
   weiter gilt.
 - `Fraktionale DPI-Skalierung` bleibt ausgeschlossen und wird praezisiert.
+  (Nachtrag 05.12.2026: fuer eine *gewaehlte* Dichte in Viertelschritten
+  aufgehoben, siehe Abschnitt 54; was eine Plattform meldet, wird weiter
+  ganzzahlig gerundet.)
   Ausgeschlossen war nie die Geraetedichte als solche, sondern der
   gebrochene Faktor. Ganzzahlige Dichte war nirgends verboten und nirgends
   vorgesehen; sie war eine Luecke, die dieser Ausschluss zugedeckt hat.
@@ -6975,6 +6978,72 @@ Die Werkbank (`cmd/example-kiosk`) ruckelte auf einem Pi 5 mit 10-Zoll-Panel
   Weile als den Stand davor; ein Geraet mit altem Installer haette jedes
   Update an dem unbekannten Feld scheitern lassen.
 - Nur Updates beim Start, kein Zeitplan.
+
+## 54. Gewaehlte Dichte in Viertelschritten und Skalierung im Kiosk
+
+Anlass (05.12.2026): Auf dem 10-Zoll-Panel von 1200 x 1920 Pixeln und
+135 x 216 mm (226 ppi) waehlte der Kiosk Dichte 1, weil `density` nur die
+Diagonale kannte ("7 und 10 Zoll: 1"). Ein 44-Punkte-Ziel war dort 5 mm
+gross, die Oberflaeche des Kiosks winzig. eventprint glich das mit einem
+eigenen Faktor aus (ppi/132), aber nur fuer seine eigenen Groessen, nicht
+fuer die eingebauten Bedienelemente von gift: daher die uneinheitlichen
+Schrift- und Buttongroessen. Gewuenscht: eine Skalierung in den
+Einstellungen wie unter macOS ("Groesserer Text" bis "Mehr Platz").
+
+Entscheidung des Auftraggebers: gebrochene Stufen statt nur ganzzahliger.
+Ganzzahlig blieben auf diesem Panel nur 1 (winzig), 2 und 3 (riesig).
+
+- `gift.StepDensity` rundet eine *gewaehlte* Dichte auf `DensityStep`
+  (0,25), von 1 bis `MaxDensity`; `App.SetChosenDensity` setzt sie.
+  `RoundDensity` und `App.SetDensity` bleiben fuer den Faktor der
+  Plattform, der weiter ganzzahlig gerundet und ggf. ueberabgetastet wird.
+- Gewaehlt sind `backend.Config.Density`, `scale` der Benutzerkonfiguration
+  (Abschnitt 50) und das neue `backend.SetDensity`, das die Dichte zur
+  Laufzeit ersetzt (atomar, ab dem naechsten Frame; 0 zurueck zum Start).
+- `game.LayoutF` gibt bei gewaehlter Dichte die Pixel des Bildschirms
+  zurueck und haelt den logischen Viewport exakt (`vw`, `vh`, nicht
+  ganzzahlig: 1920 / 1,75 = 1097,14). Ein abgeschnittener Viewport haette
+  eine Spalte des Bildschirms ohne Hintergrund gelassen und Verdeckung und
+  stillen Teil abgeschaltet. Ebitengine skaliert nichts nach.
+- `coversFrame` laesst 1/64 Geraetepixel Rand zu: bei 739 Kombinationen aus
+  Groesse (300 bis 4000) und Viertelstufe faellt float32 von Viewport mal
+  Dichte knapp unter die Kante (361 bei 2,75: 360,99997).
+- Was eine gebrochene Dichte kostet: Kanten zwischen zwei Pixeln werden
+  geglaettet. Glyphen werden bei der Dichte gerastert und mit Nearest
+  gezeichnet, Haarlinien rasten auf ganze Gerätepixel (`snapHairline`).
+  Keine Mehrkosten an Fragmenten.
+- Kiosk: `densityFor` waehlt nach ppi, ein logisches Pixel je 1/132 Zoll
+  (1x eines iPad), auf Viertel gerundet, mindestens 1 und hoechstens so
+  viel, dass die kurze Seite 360 logische Pixel behaelt. 800 x 480 auf
+  7 Zoll: 1; 1280 x 800 auf 10 Zoll: 1,25; 1920 x 1200 auf 10 Zoll: 1,75;
+  1280 x 720 auf 5 Zoll: 2. Einstellungen -> Anzeige -> Skalierung bietet
+  zwei Viertel darunter und darueber an (`scaleSteps`), mit "Sieht aus wie
+  W x H"; gespeichert als `scale` in kiosk.json, die Dichte des Panels als 0.
+- Programme legen sich auf die logische Groesse aus, die der Kiosk ihnen
+  gibt, und skalieren nicht selbst nach ppi.
+
+## 55. Kiosk: Systemupdates in zwei Stufen, Werkseinstellungen
+
+Anlass (05.12.2026), Wunsch des Auftraggebers fuer Allgemein in den
+Einstellungen des Kiosks:
+
+- Zwei Varianten statt einer. `system.UpdateKind`: `PackageUpdates`
+  (`apt-get upgrade --with-new-pkgs`, wie `apt upgrade`, entfernt nichts)
+  und `DistributionUpgrade` (`apt-get dist-upgrade`, auf Raspberry Pi OS
+  full-upgrade genannt). Bisher installierte Raspberry Pi OS immer mit
+  full-upgrade; das ist jetzt die zweite Stufe. `CheckUpdates` und
+  `InstallUpdates` nehmen die Art; die Simulation von apt liefert auch
+  `Remv`-Zeilen, `Package.Remove`. `Updates.Distribution` schaltet die
+  zweite Stufe frei, `Updates.System` die erste.
+- Vor jeder Installation ein Warndialog: sinnvoll fuer die Sicherheit,
+  kann aber zu Inkompatibilitaeten mit dem Programm und seinen Apps fuehren;
+  beim Distributions-Upgrade bis dahin, dass das Programm nicht mehr startet.
+- Auf Werkseinstellungen zuruecksetzen: nach dem Warndialog wird
+  `Config.DataDir` geleert, `.factory-reset` hineingelegt und neu gestartet.
+  `ResetIfRequested` leert beim naechsten Start noch einmal, bevor etwas
+  eine Datei oeffnet (`kiosk.New`; ein Programm, das seine Daten vor `Run`
+  oeffnet, wie eventprint, ruft es selbst zuerst auf). Was das System
+  haelt, bleibt: Netzwerke, Name, Uhr.
 
 ## Vorgemerkt: Fokusring als Halo ausserhalb
 

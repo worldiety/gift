@@ -6,6 +6,7 @@ import (
 	"math"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -182,7 +183,7 @@ func (k *Kiosk) generalPage(ctx *gift.Context, n *navigator, _ string) gift.View
 	// and where the kiosk installer updates the program from.
 	st := use(ctx, k, "startup", k.sys.Startup)
 	rows := []gift.View{nav("about", "")}
-	if k.cfg.Updates.System || k.cfg.Updates.Release || st.val.Source != nil {
+	if k.cfg.Updates.System || k.cfg.Updates.Distribution || k.cfg.Updates.Release || st.val.Source != nil {
 		rows = append(rows, nav("updates", ""))
 	}
 	rows2 := []gift.View{nav("storage", ""), nav("datetime", ""), nav("startup", "")}
@@ -201,6 +202,9 @@ func (k *Kiosk) generalPage(ctx *gift.Context, n *navigator, _ string) gift.View
 			action("restart", k.tr(txtRestart), false, !power, func() { confirm.Set("restart") }),
 			action("shutdown", k.tr(txtShutDown), true, !power, func() { confirm.Set("shutdown") }),
 		),
+		section("", k.trv(txtFactoryResetFooter, i18n.String("title", k.cfg.Title)),
+			action("factory-reset", k.tr(txtFactoryReset), true, !power, func() { confirm.Set("factory-reset") }),
+		),
 		status(msg.Get(), false),
 	)
 	var alert gift.View = ui.Box()
@@ -213,6 +217,10 @@ func (k *Kiosk) generalPage(ctx *gift.Context, n *navigator, _ string) gift.View
 		alert = ui.Alert(k.tr(txtShutDownAsk), k.tr(txtShutDownDetail),
 			ui.AlertCancel(k.tr(txtCancel), func() { confirm.Set("") }),
 			ui.AlertDestructive(k.tr(txtShutDown), run(k.tr(txtShuttingDown), k.sys.PowerOff)))
+	case "factory-reset":
+		alert = ui.Alert(k.tr(txtFactoryResetAsk), k.trv(txtFactoryResetDetail, i18n.String("title", k.cfg.Title)),
+			ui.AlertCancel(k.tr(txtCancel), func() { confirm.Set("") }),
+			ui.AlertDestructive(k.tr(txtReset), run(k.tr(txtResetting), k.factoryReset))).Key("kiosk.factory-reset.ask")
 	}
 	return ui.Modal(page, alert).Presented(confirm.Get() != "").OnDismiss(func() { confirm.Set("") })
 }
@@ -432,11 +440,45 @@ func (k *Kiosk) displayPage(ctx *gift.Context, n *navigator, _ string) gift.View
 				})
 			}).Disabled(!k.sys.Can(system.CanRotation)).Flex(1).Key("kiosk.rotation"))))
 	}
+	if auto := densityFor(d); auto > 0 {
+		kids = append(kids, k.scaleSection(d, auto, ctx.Read(k.nav.scale)))
+	}
 	if !disp.done {
 		kids = append(kids, ui.ProgressBar(0).Indeterminate())
 	}
 	kids = append(kids, status(msg.Get(), true))
 	return scroll(kids...)
+}
+
+// scaleSection offers the densities of scaleSteps for the screen d, whose
+// own is auto; chosen is the one the settings keep, 0 for auto.
+func (k *Kiosk) scaleSection(d system.Display, auto, chosen float64) gift.View {
+	steps := scaleSteps(d, auto)
+	cur := auto
+	if chosen > 0 {
+		cur = float64(gift.StepDensity(chosen))
+	}
+	labels := make([]string, len(steps))
+	for i, s := range steps {
+		labels[i] = k.percent(s)
+	}
+	// A size in pixels, as the screen size above it: 1097 × 686, without
+	// the separator of thousands a number has in the language.
+	px := func(v float64) string { return strconv.Itoa(int(math.Round(v))) }
+	footer := k.trv(txtScaleFooter,
+		i18n.String("w", px(float64(d.Width)/cur)), i18n.String("h", px(float64(d.Height)/cur)),
+		i18n.String("std", k.percent(auto)))
+	return section(k.tr(txtScale), footer, ui.Row("").Accessory(ui.HStack(
+		ui.Text(k.tr(txtMoreSpace)).FontSize(13).Foreground(ui.ColorSecondaryLabel),
+		ui.SegmentedControl(slices.Index(steps, cur), labels, func(i int) { k.setScale(steps[i], auto) }).
+			Flex(1).Key("kiosk.scale"),
+		ui.Text(k.tr(txtLarger)).FontSize(13).Foreground(ui.ColorSecondaryLabel),
+	).Gap(12).Align(geom.Center).Flex(1)))
+}
+
+// percent is a density as the percent of a scale.
+func (k *Kiosk) percent(d float64) string {
+	return k.trv(txtPercent, i18n.String("n", k.number(d*100, 0)))
 }
 
 func (k *Kiosk) diagonal(d system.Display) string {

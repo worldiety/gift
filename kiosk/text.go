@@ -161,14 +161,22 @@ var (
 	txtNameFooter      = str("name.footer", "The name of the device on the network: letters, digits and hyphens.",
 		"Der Name des Geräts im Netzwerk: Buchstaben, Ziffern und Bindestriche.")
 
-	txtRestart          = str("restart", "Restart", "Neu starten")
-	txtShutDown         = str("shut-down", "Shut Down", "Ausschalten")
-	txtRestartAsk       = str("restart.ask", "Restart the device?", "Gerät neu starten?")
-	txtRestartDetail    = str("restart.detail", "The program is closed and starts again with the device.", "Das Programm wird beendet und startet mit dem Gerät neu.")
-	txtRestarting       = str("restarting", "Restarting…", "Wird neu gestartet …")
-	txtShutDownAsk      = str("shut-down.ask", "Shut down the device?", "Gerät ausschalten?")
-	txtShutDownDetail   = str("shut-down.detail", "It stays off until its power is switched off and on again.", "Es bleibt aus, bis seine Stromversorgung aus- und wieder eingeschaltet wird.")
-	txtShuttingDown     = str("shutting-down", "Shutting down…", "Wird ausgeschaltet …")
+	txtRestart            = str("restart", "Restart", "Neu starten")
+	txtShutDown           = str("shut-down", "Shut Down", "Ausschalten")
+	txtRestartAsk         = str("restart.ask", "Restart the device?", "Gerät neu starten?")
+	txtRestartDetail      = str("restart.detail", "The program is closed and starts again with the device.", "Das Programm wird beendet und startet mit dem Gerät neu.")
+	txtRestarting         = str("restarting", "Restarting…", "Wird neu gestartet …")
+	txtShutDownAsk        = str("shut-down.ask", "Shut down the device?", "Gerät ausschalten?")
+	txtShutDownDetail     = str("shut-down.detail", "It stays off until its power is switched off and on again.", "Es bleibt aus, bis seine Stromversorgung aus- und wieder eingeschaltet wird.")
+	txtShuttingDown       = str("shutting-down", "Shutting down…", "Wird ausgeschaltet …")
+	txtFactoryReset       = str("factory-reset", "Reset to Factory Settings", "Auf Werkseinstellungen zurücksetzen")
+	txtFactoryResetAsk    = str("factory-reset.ask", "Reset to Factory Settings?", "Auf Werkseinstellungen zurücksetzen?")
+	txtFactoryResetDetail = vstr("factory-reset.detail", "Everything {title} keeps on this device is deleted: its data, its settings and the passcode. The device then restarts. This cannot be undone.",
+		"Alles, was {title} auf diesem Gerät speichert, wird gelöscht: seine Daten, seine Einstellungen und der Code. Danach startet das Gerät neu. Das lässt sich nicht rückgängig machen.")
+	txtFactoryResetFooter = vstr("factory-reset.footer", "Deletes the private directory of {title} and restarts the device. The networks the device knows stay.",
+		"Löscht das private Verzeichnis von {title} und startet das Gerät neu. Die bekannten Netzwerke bleiben erhalten.")
+	txtReset            = str("reset", "Reset", "Zurücksetzen")
+	txtResetting        = str("resetting", "Resetting…", "Wird zurückgesetzt …")
 	txtUsedOf           = vstr("used-of", "{used} of {total} used", "{used} von {total} belegt")
 	txtFree             = str("free", "Free", "Frei")
 	txtFreed            = vstr("freed", "Freed {size}.", "{size} freigegeben.")
@@ -191,6 +199,12 @@ var (
 	txtRotation     = str("rotation", "Rotation", "Drehung")
 	txtScreenSize   = vstr("screen-size", "{output}, {w} × {h} pixels", "{output}, {w} × {h} Pixel")
 	txtInches       = vstr("inches", ", {in} inches", ", {in} Zoll")
+	txtScale        = str("scale", "Scale", "Skalierung")
+	txtMoreSpace    = str("scale.space", "More Space", "Mehr Platz")
+	txtLarger       = str("scale.larger", "Larger", "Größer")
+	txtPercent      = vstr("percent", "{n}%", "{n} %")
+	txtScaleFooter  = vstr("scale.footer", "Looks like {w} × {h}. Default for this screen: {std}.",
+		"Sieht aus wie {w} × {h}. Standard für diesen Bildschirm: {std}.")
 )
 
 // The network.
@@ -251,7 +265,25 @@ var (
 	txtInstallUpdates = qstr("install-updates",
 		i18n.Quantities{One: "Install 1 Update", Other: "Install {n} Updates"},
 		i18n.Quantities{One: "1 Update installieren", Other: "{n} Updates installieren"})
-	txtPiFooter       = str("updates.pi", "Raspberry Pi OS installs its updates with full-upgrade, as Raspberry Pi recommends.", "Raspberry Pi OS installiert seine Updates mit full-upgrade, wie Raspberry Pi es empfiehlt.")
+	txtPiFooter       = str("updates.pi", "Raspberry Pi calls it full-upgrade and recommends it to keep Raspberry Pi OS up to date.", "Raspberry Pi nennt es full-upgrade und empfiehlt es, um Raspberry Pi OS aktuell zu halten.")
+	txtPackagesFooter = str("updates.packages", "Newer versions of the installed packages (apt upgrade). No package is removed.",
+		"Neuere Versionen der installierten Pakete (apt upgrade). Kein Paket wird entfernt.")
+	txtPackages     = str("updates.packages.title", "System Packages", "Systempakete")
+	txtDistribution = str("updates.dist", "Distribution Upgrade", "Distributions-Upgrade")
+	txtDistFooter   = str("updates.dist.footer", "Also installs and removes what the changed dependencies of the system ask for, such as a new kernel (apt dist-upgrade).",
+		"Installiert und entfernt auch, was geänderte Abhängigkeiten des Systems verlangen, etwa einen neuen Kernel (apt dist-upgrade).")
+	txtDistCheck   = str("updates.dist.check", "Check for a Distribution Upgrade", "Nach Distributions-Upgrade suchen")
+	txtDistInstall = qstr("updates.dist.install",
+		i18n.Quantities{One: "Upgrade 1 Package", Other: "Upgrade {n} Packages"},
+		i18n.Quantities{One: "1 Paket aktualisieren", Other: "{n} Pakete aktualisieren"})
+	txtRemoved        = str("updates.removed", "removed", "wird entfernt")
+	txtInstall        = str("install", "Install", "Installieren")
+	txtInstallAsk     = str("updates.ask", "Install the Updates?", "Updates installieren?")
+	txtInstallWarning = vstr("updates.warning", "Installing updates of the operating system can be wise for its security. They can also make the system incompatible with {title} and its apps. Do not switch the device off meanwhile.",
+		"Updates des Betriebssystems zu installieren kann aus Sicherheitsgründen sinnvoll sein. Sie können das System aber auch inkompatibel mit {title} und seinen Apps machen. Schalte das Gerät währenddessen nicht aus.")
+	txtDistAsk     = str("updates.dist.ask", "Upgrade the Distribution?", "Distributions-Upgrade installieren?")
+	txtDistWarning = vstr("updates.dist.warning", "A distribution upgrade can be wise for the security of the system, and it changes more than updates do: the kernel, the firmware and the libraries the apps rely on. It can make the system incompatible with {title} and its apps, up to {title} no longer starting. Do not switch the device off meanwhile.",
+		"Ein Distributions-Upgrade kann aus Sicherheitsgründen sinnvoll sein und ändert mehr als Updates: den Kernel, die Firmware und die Bibliotheken, auf die sich die Apps verlassen. Es kann das System inkompatibel mit {title} und seinen Apps machen, bis dahin, dass {title} nicht mehr startet. Schalte das Gerät währenddessen nicht aus.")
 	txtUpdatesDone    = str("updates.done", "The updates are installed.", "Die Updates sind installiert.")
 	txtAfterRestart   = str("updates.restart", "Some updates take effect after a restart.", "Einige Updates wirken erst nach einem Neustart.")
 	txtRestartNow     = str("restart-now", "Restart Now", "Jetzt neu starten")

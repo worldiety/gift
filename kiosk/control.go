@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/worldiety/gift"
+	backend "github.com/worldiety/gift/backend/ebiten"
 	"github.com/worldiety/gift/geom"
 	"github.com/worldiety/gift/icon/outline"
 	"github.com/worldiety/gift/kiosk/system"
@@ -482,6 +483,22 @@ func (k *Kiosk) setAppearance(a string) {
 		k.nav.appearance.Set(a)
 	}
 	k.applyAppearance()
+}
+
+// setScale makes v the density of the screen and keeps it; auto is the
+// panel's own, which is kept as 0, so that another panel gets its own.
+func (k *Kiosk) setScale(v, auto float64) {
+	keep := v
+	if v == auto {
+		keep = 0
+	}
+	k.store.setScale(keep)
+	if k.nav != nil {
+		k.nav.scale.Set(keep)
+	}
+	if k.scaled {
+		backend.SetDensity(v)
+	}
 }
 
 // setGlass sets how glass looks and keeps it.

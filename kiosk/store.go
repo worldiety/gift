@@ -35,6 +35,9 @@ type storeData struct {
 	// whether transparency is reduced.
 	Glass int  `json:"glass,omitempty"`
 	Solid bool `json:"reduceTransparency,omitempty"`
+	// Scale is the density the settings chose for the screen, 0 for the
+	// one that suits the panel; see densityFor.
+	Scale float64 `json:"scale,omitempty"`
 }
 
 // glassPref is how glass looks: tint from 0, clear, to 1, tinted, and
@@ -253,6 +256,20 @@ func (s *store) setGlass(g glassPref) error {
 	defer s.mu.Unlock()
 	s.data.Glass = max(1, min(int(g.tint*100+0.5), 100))
 	s.data.Solid = g.solid
+	return s.save()
+}
+
+// scale is the density the settings chose, 0 for the panel's own.
+func (s *store) scale() float64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.data.Scale
+}
+
+func (s *store) setScale(v float64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.data.Scale = v
 	return s.save()
 }
 

@@ -44,6 +44,7 @@ func (k *Kiosk) View(ctx *gift.Context) gift.View {
 	f.asking = ctx.State("kiosk.asking", "")
 	f.appearance = ctx.State("kiosk.appearance", k.store.appearance())
 	f.glass = ctx.State("kiosk.glass", k.store.glass())
+	f.scale = ctx.State("kiosk.scale", k.store.scale())
 	f.tick = ctx.State("kiosk.tick", 0)
 	f.guided = ctx.State("kiosk.guided", guidedState{app: -1})
 	f.ending = ctx.State("kiosk.ending", false)

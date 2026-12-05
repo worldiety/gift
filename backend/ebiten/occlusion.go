@@ -52,6 +52,12 @@ func (r *Renderer) occluded(l *render.List, ops []render.Op) int {
 }
 
 // coversFrame reports whether op paints every pixel of frame opaquely.
+//
+// Up to coverSlack of a device pixel: at a chosen density of 1.75 the
+// viewport of a 1920 pixel panel is 1097.142857 logical pixels, and a
+// background over it reaches 1919.9999 in float32. What is left uncovered
+// is a ten-thousandth of the last column, which the antialiasing of the
+// edge never shows.
 func (r *Renderer) coversFrame(l *render.List, op render.Op, frame geom.Rect) bool {
 	if op.Color.A < 1 || op.CornerRadius > 0 {
 		return false
@@ -78,5 +84,10 @@ func (r *Renderer) coversFrame(l *render.List, op render.Op, frame geom.Rect) bo
 		return false
 	}
 	seen := xf.TransformRect(op.Bounds).Canon().Intersect(r.opClip(l, op.Clip))
-	return seen.Intersect(frame) == frame
+	return seen.Min.X <= frame.Min.X+coverSlack && seen.Min.Y <= frame.Min.Y+coverSlack &&
+		seen.Max.X >= frame.Max.X-coverSlack && seen.Max.Y >= frame.Max.Y-coverSlack
 }
+
+// coverSlack is the part of a device pixel [Renderer.coversFrame] lets an
+// opaque operation miss at the edge of the frame.
+const coverSlack = 1.0 / 64

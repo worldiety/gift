@@ -62,11 +62,11 @@ type System interface {
 	// a device for good.
 	Configure(ctx context.Context, device string, c IPConfig) (Change, error)
 
-	// CheckUpdates refreshes the package lists and returns the packages that
-	// have a newer version.
-	CheckUpdates(ctx context.Context) ([]Package, error)
-	// InstallUpdates installs the newer versions, reporting its progress.
-	InstallUpdates(ctx context.Context, progress func(Progress)) error
+	// CheckUpdates refreshes the package lists and returns the packages
+	// that an installation of kind would change.
+	CheckUpdates(ctx context.Context, kind UpdateKind) ([]Package, error)
+	// InstallUpdates installs the updates of kind, reporting its progress.
+	InstallUpdates(ctx context.Context, kind UpdateKind, progress func(Progress)) error
 	// Release reports whether a newer release of the operating system is
 	// available, and whether it can be upgraded to in place.
 	Release(ctx context.Context) (Release, error)
@@ -285,7 +285,28 @@ type Change interface {
 // Package is a package with a newer version.
 type Package struct {
 	Name, Current, Candidate string
+	// Remove is set for a package a distribution upgrade removes; it has
+	// no Candidate.
+	Remove bool
 }
+
+// UpdateKind is which updates of the packages of the operating system
+// [System.CheckUpdates] and [System.InstallUpdates] mean.
+type UpdateKind uint8
+
+const (
+	// PackageUpdates are the newer versions of the installed packages, with
+	// the new packages they need, never removing one: apt upgrade. What
+	// would need more stays as it is, as a new kernel whose packages have
+	// other names.
+	PackageUpdates UpdateKind = iota
+	// DistributionUpgrade also installs and removes what the changed
+	// dependencies of the distribution ask for: apt dist-upgrade, which
+	// Raspberry Pi calls full-upgrade and recommends to keep its system up
+	// to date. It is not the upgrade to a new release; see
+	// [System.UpgradeRelease].
+	DistributionUpgrade
+)
 
 // Progress is how far an installation is.
 type Progress struct {
@@ -429,6 +450,16 @@ func (d Display) Diagonal() float64 {
 	}
 	w, h := float64(d.WidthMM), float64(d.HeightMM)
 	return math.Sqrt(w*w+h*h) / 25.4
+}
+
+// PixelsPerInch is how fine the screen is, or 0 if its size is unknown.
+func (d Display) PixelsPerInch() float64 {
+	in := d.Diagonal()
+	if in <= 0 || d.Width <= 0 || d.Height <= 0 {
+		return 0
+	}
+	w, h := float64(d.Width), float64(d.Height)
+	return math.Sqrt(w*w+h*h) / in
 }
 
 // Clock is the time zone of a device and the synchronisation of its clock.

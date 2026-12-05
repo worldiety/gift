@@ -67,7 +67,8 @@ func Run(cfg Config) error {
 		ebiten.SetFullscreen(true)
 		ebiten.SetCursorMode(ebiten.CursorModeHidden)
 		bc.DirectToScreen = true
-		bc.Density = density(disp)
+		bc.Density = cmp.Or(k.store.scale(), densityFor(disp))
+		k.scaled = true
 		// The touch panel reports where a finger is on the glass, which does
 		// not turn with the picture; the settings turn the screen. Once more
 		// a moment later, in case labwc's autostart turned it after this
@@ -98,19 +99,52 @@ func Run(cfg Config) error {
 	return backend.Run(app, bc)
 }
 
-// density is the density of a panel by its size: 2 for a screen of 5.5
-// inches or less, whose 1280 by 720 pixels are too fine for a finger at 1,
-// and 1 for the 7 and 10 inch panels. Unknown sizes keep the monitor's.
-func density(d system.Display) float64 {
-	in := d.Diagonal()
-	switch {
-	case in <= 0:
+// densityFor is the density that suits a panel, by how fine it is: one
+// logical pixel to every 1/132 inch, the 1x of an iPad, rounded to a
+// quarter, so that a finger's 44 points are a little over 8 millimetres on
+// any panel. A 7 inch panel of 800 by 480 pixels and 133 per inch is 1, a
+// 10 inch one of 1280 by 800 is 1.25, and one of 1920 by 1200 and 226 per
+// inch is 1.75. Never below 1, and never so far up that the shorter side of
+// the screen is less than 360 logical pixels, the width of a phone: a 5
+// inch panel of 1280 by 720 pixels is 2. Unknown sizes keep the monitor's.
+func densityFor(d system.Display) float64 {
+	ppi := d.PixelsPerInch()
+	if ppi <= 0 {
 		return 0
-	case in <= 5.5:
-		return 2
 	}
-	return 1
+	dens := float64(gift.StepDensity(ppi / pointsPerInch))
+	if short := float64(min(d.Width, d.Height)); short > 0 {
+		for dens > 1 && short/dens < minShortSide {
+			dens -= gift.DensityStep
+		}
+	}
+	return dens
 }
+
+// scaleSteps are the densities the settings offer for d, whose own is
+// auto: two quarters below and above it, as macOS offers "Larger Text" and
+// "More Space" for a panel, from 1 and as far as the shorter side keeps
+// minShortSide logical pixels.
+func scaleSteps(d system.Display, auto float64) []float64 {
+	short := float64(min(d.Width, d.Height))
+	var out []float64
+	for i := -2; i <= 2; i++ {
+		s := auto + float64(i)*gift.DensityStep
+		if s < 1 || s > gift.MaxDensity || (short > 0 && short/s < minShortSide) {
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// pointsPerInch is how many logical pixels of a panel at its own density
+// make an inch: the 132 of an iPad at 1x.
+const pointsPerInch = 132
+
+// minShortSide is the fewest logical pixels the shorter side of the screen
+// is laid out in, at any density the kiosk chooses or offers.
+const minShortSide = 360
 
 // actHere does an action as root and returns: the second half of
 // [Kiosk.privileged] when the program runs on a desktop.

@@ -2110,6 +2110,11 @@
         "synopsis": "SetBackListener installs l as the listener of CanGoBack, replacing the one before it; nil (a null from the host) removes it."
       },
       {
+        "name": "SetDensity",
+        "signature": "SetDensity(density float64)",
+        "synopsis": "SetDensity replaces the density of Config.Density, and of the scale of the user configuration, while the program runs: the scale a kiosk's settings offer, as macOS offers \"Larger Text\" and \"More Space\"."
+      },
+      {
         "name": "SetSafeArea",
         "signature": "SetSafeArea(in geom.Insets)",
         "synopsis": "SetSafeArea reports the safe area of the window: per edge, how much of the view the system covers or cuts off — the status bar, the navigation bar, the cutout of a camera — in Ebitengine's outside units, which are density independent pixels on Android and points on iOS."
@@ -3442,7 +3447,7 @@
           {
             "name": "Density",
             "signature": "Density() float32",
-            "synopsis": "Density returns the device density in force, which is always an integer of at least one."
+            "synopsis": "Density returns the device density in force: an integer of at least one, or a multiple of DensityStep where the density was chosen."
           },
           {
             "name": "Diagnostics",
@@ -3743,6 +3748,11 @@
             "name": "SetBackGestureEdge",
             "signature": "SetBackGestureEdge(width float32)",
             "synopsis": "SetBackGestureEdge records how far from the left and the right edge of the window, in logical pixels, a touch may be the start of the platform's back gesture; see App.Back."
+          },
+          {
+            "name": "SetChosenDensity",
+            "signature": "SetChosenDensity(density float64) float32",
+            "synopsis": "SetChosenDensity is App.SetDensity for a density a person or the program chose, such as the scale of a kiosk's settings, rather than the factor of the platform: it is rounded to a multiple of DensityStep by StepDensity instead of to an integer."
           },
           {
             "name": "SetDensity",
@@ -4763,6 +4773,11 @@
         "synopsis": "RoundDensity turns a raw device scale factor into the integer density gift works in."
       },
       {
+        "name": "StepDensity",
+        "signature": "StepDensity(factor float64) float32",
+        "synopsis": "StepDensity turns a density that a person or the program chose, rather than one the platform reported, into the density gift works in: the nearest multiple of DensityStep from 1 to MaxDensity."
+      },
+      {
         "name": "TypeName",
         "signature": "TypeName(id TypeID) string",
         "synopsis": "TypeName returns the name a type was registered under, or a placeholder for an unknown ID."
@@ -5460,7 +5475,7 @@
       },
       "Options": {
         "synopsis": "Options configures a Harness.",
-        "decl": "type Options struct {\n\tRoot      func(*gift.Context) gift.View\n\tView      gift.View\n\tSize      geom.Size\n\tLogger    *slog.Logger\n\tMaxFrames int\n\tDensity   float64\n\tSafeArea  geom.Insets\n\tTheme     ui.Theme\n\tFont      ui.Font\n}",
+        "decl": "type Options struct {\n\tRoot          func(*gift.Context) gift.View\n\tView          gift.View\n\tSize          geom.Size\n\tLogger        *slog.Logger\n\tMaxFrames     int\n\tDensity       float64\n\tChosenDensity float64\n\tSafeArea      geom.Insets\n\tTheme         ui.Theme\n\tFont          ui.Font\n}",
         "constructors": [],
         "methods": []
       },

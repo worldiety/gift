@@ -178,8 +178,11 @@ for measurement runs that a resting cursor must not disturb, and for a test harn
 `gift.App` itself. A kiosk application leaves it off.
 
 **Density.** gift reads the device scale factor of the monitor and rounds it to a whole number. On a display that
-reports 1, one logical pixel is one screen pixel. A scale in `.wdygift/config.json` in the home directory,
-`{"scale": 2}`, takes precedence over both the monitor and `Density`.
+reports 1, one logical pixel is one screen pixel. `Density` replaces it with a density of the program's own, which
+may be a quarter step such as 1.75: gift then renders at the pixels of the screen, with one logical pixel 1.75 of
+them, and nothing is scaled afterwards. A scale in `.wdygift/config.json` in the home directory, `{"scale": 2}`,
+takes precedence over both the monitor and `Density`, and `backend.SetDensity` replaces all of them while the
+program runs.
 
 **Safe area.** A panel behind a bezel, or a television that overscans, hides a strip along its edges. `SafeArea`
 declares that strip in logical pixels. A `ui.Window` that fills the window then lays its content out inside it, and
@@ -302,7 +305,7 @@ err := kiosk.Run(kiosk.Config{
 	},
 	Status:   status,                                 // the program's items in the status bar
 	Controls: []kiosk.Control{{Title: "Machine", Icon: outline.Pause, On: paused, Action: pause}},
-	Updates:  kiosk.Updates{System: true, Release: true},
+	Updates:  kiosk.Updates{System: true, Distribution: true, Release: true},
 	PIN:      "2580",                                 // optional; without it the settings offer to set one
 })
 ```
@@ -456,9 +459,23 @@ at the next start or at once, and on a device without the kiosk it shows the com
 A screen of 5 inches or less gets the layout of an iPhone: a smaller status bar and dock, icons without their
 names, and in the settings the list, with each page pushed onto it. A screen of 7 inches or more gets the layout
 of an iPad, with the list of the settings beside the page. The kiosk chooses by the width of the window, 680
-logical pixels; `Config.SizeClass` fixes it, and `Kiosk.SizeClass` tells a home screen or an app which it is. As the kiosk, the program also chooses the density
-from the physical size of the panel, so the 1280 × 720 pixels of a 5 inch Touch Display 2 are a 640 × 360 screen
-at density 2 and those of the 7 inch one a 1280 × 720 screen at density 1.
+logical pixels; `Config.SizeClass` fixes it, and `Kiosk.SizeClass` tells a home screen or an app which it is.
+
+### Scale
+
+As the kiosk, the program chooses the density by how fine the panel is: one logical pixel to every 1/132 inch, the
+1x of an iPad, rounded to a quarter, so that the 44 points of a finger are a little over 8 millimetres on every
+panel. A 7 inch panel of 800 × 480 pixels is density 1, a 10 inch one of 1280 × 800 is 1.25, and a 10 inch one of
+1920 × 1200 and 226 pixels per inch is 1.75, a 1097 × 686 screen. The shorter side of the screen keeps at least
+360 logical pixels, so the 1280 × 720 pixels of a 5 inch Touch Display 2 are a 640 × 360 screen at density 2.
+
+**Settings → Display → Scale** offers two quarters on either side of that, as macOS offers "Larger Text" and
+"More Space": on the 10 inch panel of 1920 × 1200 from 125 % to 225 %, with the size the screen then looks like
+under it. The choice takes effect at once and is kept; the one of the panel is kept as none, so that another panel
+gets its own. A density in quarter steps is rendered at the pixels of the panel, without a framebuffer to resample,
+and costs the GPU nothing beyond the panel's own pixels; what a fractional one costs is an edge that falls between
+two pixels and is antialiased there. Lay a program out for the logical size the kiosk hands it and leave the
+density to the kiosk: a program that enlarges its own sizes by the pixels per inch enlarges them twice.
 
 ### The system behind it
 
@@ -472,10 +489,30 @@ settings need it, and a program can use it on its own:
 - **macOS** read only: what the Mac is, its storage and its network.
 - **`system.Simulated`**, a Raspberry Pi that only pretends, for tests and demos.
 
-The updates of the system are allowed by the program: `Updates.System` for the packages of the operating system,
-and `Updates.Release` for an upgrade to the next release where the system supports one in place, which is Ubuntu;
-Raspberry Pi OS is upgraded by installing a new image. The program itself is updated by the kiosk installer, see
-[Installation and updates](#installation-and-updates).
+The updates of the system are allowed by the program, each a section of **General → Software Update**:
+
+- `Updates.System`, **System Packages**: `apt-get update`, then the newer versions of the installed packages with
+  `apt-get upgrade --with-new-pkgs`, as `apt upgrade` does. No package is removed; what would need more, a new
+  kernel whose packages have other names say, waits for the distribution upgrade.
+- `Updates.Distribution`, **Distribution Upgrade**: `apt-get dist-upgrade`, which also installs and removes what the
+  changed dependencies of the system ask for. Raspberry Pi calls it full-upgrade and recommends it to keep
+  Raspberry Pi OS up to date. The list shows what it installs and what it removes.
+- `Updates.Release` for an upgrade to the next release where the system supports one in place, which is Ubuntu;
+  Raspberry Pi OS is upgraded by installing a new image.
+
+Before it installs anything, each asks with a warning: updates can be wise for the security of the system, and
+can also make it incompatible with the program and its apps; the distribution upgrade warns that the program may
+no longer start. During the installation the device does not restart or power off, root included. The program
+itself is updated by the kiosk installer, see [Installation and updates](#installation-and-updates).
+
+### Factory settings
+
+**General → Reset to Factory Settings** deletes the private directory of the program, `Config.DataDir`, with its
+data, the settings of the kiosk and the passcode, after a warning, and restarts the device. What the system keeps
+stays: the networks it knows, the name of the device, its clock. The kiosk leaves a mark in the emptied directory,
+and the next start empties it once more before anything opens a file in it, so that nothing the program wrote while
+it shut down survives. `kiosk.New` does that; a program that opens its data before `kiosk.Run` calls
+`kiosk.ResetIfRequested(dataDir)` first.
 
 ### The passcode
 

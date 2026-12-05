@@ -147,12 +147,33 @@ func unescapeMount(s string) string {
 	return b.String()
 }
 
+// upgradeVerb is what installs the updates of kind: upgrade with the new
+// packages it needs, which never removes one, or dist-upgrade.
+func upgradeVerb(kind UpdateKind) []string {
+	if kind == DistributionUpgrade {
+		return []string{"dist-upgrade"}
+	}
+	return []string{"upgrade", "--with-new-pkgs"}
+}
+
 // parseAptSimulation returns the packages a simulated upgrade would install,
-// from its "Inst name [old] (new archive [arch])" lines. A package that is
-// new has no old version.
+// from its "Inst name [old] (new archive [arch])" lines, and those it would
+// remove, from its "Remv name [old]" lines. A package that is new has no old
+// version.
 func parseAptSimulation(s string) []Package {
 	var out []Package
 	for _, line := range strings.Split(s, "\n") {
+		if rest, ok := strings.CutPrefix(line, "Remv "); ok {
+			name, rest, _ := strings.Cut(rest, " ")
+			p := Package{Name: name, Remove: true}
+			if strings.HasPrefix(rest, "[") {
+				if i := strings.IndexByte(rest, ']'); i > 0 {
+					p.Current = rest[1:i]
+				}
+			}
+			out = append(out, p)
+			continue
+		}
 		rest, ok := strings.CutPrefix(line, "Inst ")
 		if !ok {
 			continue

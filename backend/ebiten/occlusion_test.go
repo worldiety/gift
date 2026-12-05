@@ -121,3 +121,27 @@ func TestOcclusionCanBeTurnedOff(t *testing.T) {
 		t.Fatalf("off, still hid: %+v", s)
 	}
 }
+
+// At a chosen density the background of a window reaches the edge of the
+// frame up to the rounding of float32, and still hides what lies under it:
+// a frame of 361 pixels at 2.75 is a viewport of 131.27 logical ones, whose
+// float32 times 2.75 is 360.99997.
+func TestAWindowAtAFractionalDensityCoversTheFrame(t *testing.T) {
+	var l render.List
+	l.Reset()
+	d := float32(2.75)
+	inner := l.PushXform(geom.Scale(d, d))
+	v := float32(361.0 / 2.75)
+	if v*d >= 361 {
+		t.Fatalf("the viewport reaches %v; the test needs one that falls short", v*d)
+	}
+	l.Add(render.Op{Kind: render.OpFillRect, Bounds: geom.Rc(0, 0, 10, 10), Color: opRed, Xform: inner}) // hidden
+	l.Add(render.Op{Kind: render.OpFillRect, Bounds: geom.Rc(0, 0, v, v), Color: opBlue, Xform: inner})
+	r, _ := newHeadlessRenderer(t)
+	r.BeginFrame(geom.Sz(361, 361))
+	r.Submit(&l)
+	r.EndFrame()
+	if s := r.Stats(); s.SkippedOccluded != 1 {
+		t.Fatalf("SkippedOccluded = %d, want the fill under the window: %+v", s.SkippedOccluded, s)
+	}
+}

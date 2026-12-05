@@ -65,6 +65,12 @@ type Options struct {
 	// glyph masks and thumbnails inside it.
 	Density float64
 
+	// ChosenDensity, when positive, replaces Density with a density a
+	// person or the program chose, such as the scale of a kiosk's settings:
+	// it is rounded by [gift.StepDensity], to a quarter, rather than to an
+	// integer. See [gift.App.SetChosenDensity].
+	ChosenDensity float64
+
 	// SafeArea is the safe area of the window, in logical pixels, as a
 	// phone's backend would report it; see [gift.App.SetSafeArea]. Zero is a
 	// desktop window. [Harness.SetSafeArea] changes it later, as a rotation
@@ -240,7 +246,11 @@ func New(t TB, opts Options) *Harness {
 	// thumbnail rung it asked for. A zero Density is 1, and setting 1 on an
 	// App that is already at 1 changes nothing and invalidates nothing; the
 	// same holds for a zero SafeArea.
-	h.density = h.app.SetDensity(densityOr1(opts.Density))
+	if opts.ChosenDensity > 0 {
+		h.density = h.app.SetChosenDensity(opts.ChosenDensity)
+	} else {
+		h.density = h.app.SetDensity(densityOr1(opts.Density))
+	}
 	h.app.SetSafeArea(opts.SafeArea)
 	h.Settle()
 	return h
@@ -260,7 +270,8 @@ func densityOr1(f float64) float64 {
 }
 
 // Density returns the device density in force, after the rounding of
-// [gift.RoundDensity]. A harness built with Density 1.5 reports 2.
+// [gift.RoundDensity]. A harness built with Density 1.5 reports 2, one built
+// with ChosenDensity 1.5 reports 1.5.
 func (h *Harness) Density() float32 { return h.density }
 
 // deviceSize is the viewport in physical pixels, which is the size of the

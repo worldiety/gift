@@ -51,6 +51,41 @@ func RoundDensity(factor float64) float32 {
 	return float32(math.Round(factor))
 }
 
+// DensityStep is the step a chosen density is rounded to; see
+// [StepDensity].
+const DensityStep = 0.25
+
+// StepDensity turns a density that a person or the program chose, rather
+// than one the platform reported, into the density gift works in: the
+// nearest multiple of [DensityStep] from 1 to [MaxDensity].
+//
+// # Why a chosen density may be fractional
+//
+// [RoundDensity] rounds what a platform reports, because a desktop at 1.5
+// scales the windows it composes and gift cannot know how. A chosen density
+// is another matter: it is the scale of a kiosk's settings, as macOS offers
+// "Larger Text" and "More Space" for one panel, and on a panel of 226 pixels
+// per inch the integers leave 1, too small for a finger, 2 and 3. gift
+// renders a chosen 1.75 natively, at the pixels of the panel, with no
+// framebuffer to resample and no fragments beyond the panel's own: the root
+// transform is a scale of 1.75, glyphs are rasterised at it, and hairlines
+// snap to whole device pixels as they do at 2. What a fractional factor
+// costs is an edge of a shape that falls between two pixels and is
+// antialiased there. The project plan, section 18, records the lifting of
+// the exclusion for this case.
+//
+// A non-finite factor, or one below 1, is 1; one above [MaxDensity] is
+// clamped to it.
+func StepDensity(factor float64) float32 {
+	if math.IsNaN(factor) || factor <= 1 {
+		return 1
+	}
+	if factor >= MaxDensity {
+		return MaxDensity
+	}
+	return float32(math.Round(factor/DensityStep) * DensityStep)
+}
+
 // SetDensity sets the device density, that is how many physical pixels one
 // logical pixel of the layout covers along each axis.
 //
@@ -85,7 +120,19 @@ func RoundDensity(factor float64) float32 {
 // list it produced before densities existed.
 func (a *App) SetDensity(factor float64) float32 {
 	a.assertUIGoroutine("SetDensity")
-	d := RoundDensity(factor)
+	return a.setDensity(RoundDensity(factor))
+}
+
+// SetChosenDensity is [App.SetDensity] for a density a person or the
+// program chose, such as the scale of a kiosk's settings, rather than the
+// factor of the platform: it is rounded to a multiple of [DensityStep] by
+// [StepDensity] instead of to an integer.
+func (a *App) SetChosenDensity(density float64) float32 {
+	a.assertUIGoroutine("SetChosenDensity")
+	return a.setDensity(StepDensity(density))
+}
+
+func (a *App) setDensity(d float32) float32 {
 	if d == a.density {
 		return d
 	}
@@ -98,8 +145,9 @@ func (a *App) SetDensity(factor float64) float32 {
 	return d
 }
 
-// Density returns the device density in force, which is always an integer of
-// at least one. See [App.SetDensity].
+// Density returns the device density in force: an integer of at least one,
+// or a multiple of [DensityStep] where the density was chosen. See
+// [App.SetDensity] and [App.SetChosenDensity].
 func (a *App) Density() float32 { return a.density }
 
 // densityXform is the root transform of the display list, or the identity at

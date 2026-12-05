@@ -1,6 +1,7 @@
 package ebiten
 
 import (
+	"math"
 	"testing"
 
 	eb "github.com/hajimehoshi/ebiten/v2"
@@ -426,5 +427,57 @@ func TestNoMouseReadsNoMouse(t *testing.T) {
 	b.pollMouse(0)
 	if len(ka.events) != 0 {
 		t.Fatalf("NoMouse delivered %d events", len(ka.events))
+	}
+}
+
+// A chosen density, as a kiosk's settings choose it, keeps the screen's
+// pixels: the frame is exactly the panel at any quarter, and the viewport is
+// the panel divided by the density, whole or not.
+func TestLayoutFAtAChosenDensityIsTheScreen(t *testing.T) {
+	for _, c := range []struct {
+		chosen      float64
+		wantDensity float32
+		wantViewW   float64
+	}{
+		{2, 2, 960},
+		{1.75, 1.75, 1920 / 1.75},
+		{1.5, 1.5, 1280},
+		{2.3, 2.25, 1920 / 2.25}, // rounded to a quarter
+		{0.5, 1, 1920},           // not below 1
+	} {
+		app := gift.New(gift.Options{
+			Root: func(*gift.Context) gift.View { return recorderView{app: &keyboardApp{}} },
+		})
+		g := &game{app: app, scale: func() float64 { return 1 }, density: c.chosen}
+		if w, h := g.LayoutF(1920, 1200); w != 1920 || h != 1200 {
+			t.Errorf("%v: LayoutF = (%v, %v), want the panel, (1920, 1200)", c.chosen, w, h)
+		}
+		if got := app.Density(); got != c.wantDensity {
+			t.Errorf("%v: density %v, want %v", c.chosen, got, c.wantDensity)
+		}
+		if math.Abs(g.vw-c.wantViewW) > 1e-9 {
+			t.Errorf("%v: viewport width %v, want %v", c.chosen, g.vw, c.wantViewW)
+		}
+	}
+}
+
+// SetDensity changes the density of a running program at the next frame,
+// and zero returns to the one it started with.
+func TestSetDensityReplacesTheDensityWhileTheProgramRuns(t *testing.T) {
+	t.Cleanup(func() { SetDensity(0) })
+	app := gift.New(gift.Options{
+		Root: func(*gift.Context) gift.View { return recorderView{app: &keyboardApp{}} },
+	})
+	g := &game{app: app, scale: func() float64 { return 1 }, density: 2}
+	g.LayoutF(1920, 1200)
+	SetDensity(1.75)
+	g.LayoutF(1920, 1200)
+	if app.Density() != 1.75 || g.w != 1097 {
+		t.Fatalf("after SetDensity(1.75): density %v, viewport %d", app.Density(), g.w)
+	}
+	SetDensity(0)
+	g.LayoutF(1920, 1200)
+	if app.Density() != 2 || g.w != 960 {
+		t.Fatalf("after SetDensity(0): density %v, viewport %d", app.Density(), g.w)
 	}
 }

@@ -32,8 +32,8 @@ import (
 // storage, where a stray file would change the density of a phone.
 type userConfig struct {
 	// Scale, when set, replaces the density of the monitor and
-	// [Config.Density]. It is a factor from 1 to [gift.MaxDensity] and is
-	// rounded as every density is; see [gift.App.SetDensity].
+	// [Config.Density]. It is a factor from 1 to [gift.MaxDensity], a chosen
+	// density rounded to a quarter; see [gift.App.SetChosenDensity].
 	Scale float64 `json:"scale"`
 
 	// Display says how the colours of the display are handled: "auto", the

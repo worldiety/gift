@@ -322,7 +322,7 @@ Every number in layout is a *logical pixel*: sizes, paddings, gaps, font sizes, 
 and the bounds a test reads. The same application has the same layout on every display.
 
 The *density* says how many physical pixels one logical pixel covers along each axis. On a Retina display it is
-2. gift only works with whole numbers:
+2. What a platform reports, gift rounds to whole numbers; a density the program or a person chooses may be a quarter:
 
 - `gift.RoundDensity` rounds the factor the platform reports to the nearest integer between 1 and
   `gift.MaxDensity`, which is 4. A factor of 1.5 becomes 2 and gift renders at twice the logical size, which the
@@ -333,13 +333,18 @@ The *density* says how many physical pixels one logical pixel covers along each 
   their home directory, `{"scale": 2}`. It holds for every gift application, takes precedence over the monitor and over
   `Config.Density`, and is read when the application starts. GNOME 46 with native scaling for XWayland clients is
   such a desktop: the Xft.dpi of a 2x display does not reach the application, and every window is half its size.
-- `gifttest.Options.Density` runs a test at a given density.
+- A *chosen* density is rounded by `gift.StepDensity` to a multiple of `gift.DensityStep`, a quarter, and set with
+  `App.SetChosenDensity`. `backend.Config.Density`, the scale of `.wdygift/config.json` and `backend.SetDensity`,
+  which changes it while the program runs, are chosen densities. gift renders a chosen 1.75 at the pixels of the
+  screen: the root scale is 1.75, glyphs are rasterised at it, and hairlines snap to whole device pixels. The
+  kiosk offers it as **Settings → Display → Scale**; see [Kiosks](../kiosks/#scale).
+- `gifttest.Options.Density` runs a test at a given density, `gifttest.Options.ChosenDensity` at a chosen one.
 
 A density change changes the presentation, not the layout. gift scales the whole display list at its root, so
 shapes and text become sharper, not bigger. Pointer positions and hit testing stay in logical pixels, so a drag
 of 100 logical pixels scrolls 100 logical pixels on every display.
 
-{{< api-funcs pkg="gift" names="RoundDensity" >}}
+{{< api-funcs pkg="gift" names="RoundDensity,StepDensity" >}}
 
 ## The geom package
 

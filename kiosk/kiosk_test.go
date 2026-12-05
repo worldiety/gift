@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -203,8 +205,35 @@ func TestSystemUpdatesAreListedAndInstalled(t *testing.T) {
 	f.tap(t, "kiosk.row.updates")
 	f.tap(t, "kiosk.action.check")
 	f.until(t, "the packages", f.shows("kiosk.pkg.libc6"))
+	// The installation asks first; cancelled, nothing is installed.
 	f.tap(t, "kiosk.action.install")
+	f.until(t, "the warning", f.shows("kiosk.updates.warning"))
+	f.tap(t, "alert-button-0")
+	f.settle()
+	if f.h.Exists(gifttest.ByKey("kiosk.update.progress")) || !f.h.Exists(gifttest.ByKey("kiosk.pkg.libc6")) {
+		t.Fatal("the cancelled installation started")
+	}
+	f.tap(t, "kiosk.action.install")
+	f.tap(t, "alert-button-1")
 	f.until(t, "the updates installed", func() bool { return f.h.Exists(gifttest.ByText("The updates are installed.")) })
+}
+
+// The distribution upgrade lists what it installs and what it removes, and
+// asks with a warning of its own before it runs.
+func TestTheDistributionUpgradeIsListedAndInstalledAfterAWarning(t *testing.T) {
+	f := newKiosk(t, geom.Sz(1100, 720), func(c *kiosk.Config) { c.Updates = kiosk.Updates{Distribution: true} })
+	f.tap(t, "kiosk.dock.settings")
+	f.tap(t, "kiosk.row.general")
+	f.tap(t, "kiosk.row.updates")
+	f.tap(t, "kiosk.action.dist.check")
+	f.until(t, "the kernel", f.shows("kiosk.dist.pkg.linux-image-6.18.50+rpt-rpi-2712"))
+	if !f.h.Exists(gifttest.ByTextContains("removed")) {
+		t.Fatal("the package the upgrade removes is not named as removed")
+	}
+	f.tap(t, "kiosk.action.dist.install")
+	f.until(t, "the warning", func() bool { return f.h.Exists(gifttest.ByText("Upgrade the Distribution?")) })
+	f.tap(t, "alert-button-1")
+	f.until(t, "the upgrade installed", func() bool { return f.h.Exists(gifttest.ByText("The updates are installed.")) })
 }
 
 // pullDown drags a finger from the status bar down to y, where it rests a
@@ -577,5 +606,53 @@ func TestStartupNamesTheCommandThatInstallsTheKiosk(t *testing.T) {
 	f.until(t, "the command", f.shows("kiosk.install.command"))
 	if !f.h.Exists(gifttest.ByText(system.InstallCommand("example.com/app/cmd/app"))) {
 		t.Fatalf("the command is missing:\n%s", f.h.Dump())
+	}
+}
+
+// Reset to factory settings asks first, then empties the private directory
+// of the program, leaves the mark for the next start and restarts; the next
+// start empties what was written since.
+func TestAFactoryResetEmptiesTheDataDirectoryAfterAWarning(t *testing.T) {
+	f := newKiosk(t, geom.Sz(1100, 720), nil)
+	dir := f.k.Config().DataDir
+	photo := filepath.Join(dir, "photos", "a.jpg")
+	if err := os.MkdirAll(filepath.Dir(photo), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(photo, []byte("jpeg"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.tap(t, "kiosk.dock.settings")
+	f.tap(t, "kiosk.row.general")
+	f.tap(t, "kiosk.action.factory-reset")
+	f.until(t, "the warning", f.shows("kiosk.factory-reset.ask"))
+	f.tap(t, "alert-button-0")
+	if _, err := os.Stat(photo); err != nil {
+		t.Fatal("cancelled, the reset deleted the photo")
+	}
+	f.tap(t, "kiosk.action.factory-reset")
+	f.tap(t, "alert-button-1")
+	// The reset runs in the background: the directory emptied, then the
+	// mark for the next start left, then the restart.
+	f.until(t, "the mark for the next start", func() bool {
+		_, err := os.Stat(filepath.Join(dir, ".factory-reset"))
+		return err == nil
+	})
+	if _, err := os.Stat(photo); !os.IsNotExist(err) {
+		t.Fatal("the reset left the photo")
+	}
+
+	// What the program writes before the restart goes at the next start.
+	if err := os.WriteFile(filepath.Join(dir, "state.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if did, err := kiosk.ResetIfRequested(dir); !did || err != nil {
+		t.Fatalf("the next start did not reset: %v %v", did, err)
+	}
+	if left, _ := os.ReadDir(dir); len(left) != 0 {
+		t.Fatalf("left after the reset: %v", left)
+	}
+	if did, _ := kiosk.ResetIfRequested(dir); did {
+		t.Fatal("a start after the reset resets again")
 	}
 }
