@@ -3,6 +3,7 @@ package system
 import (
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 )
 
@@ -14,7 +15,9 @@ import (
 //	/etc/<name>/labwc/rc.xml                  the compositor: no decorations, no keys, touch as mouse
 //	/etc/<name>/labwc/autostart               turns the screen as the settings say
 //	/etc/<name>/labwc/environment             the keyboard layout
+//	/etc/<name>/backgrounds/                  the pictures behind the program
 //	/etc/systemd/system/<name>-kiosk.service  the kiosk, in the place of the display manager
+//	/etc/udev/rules.d/70-gift-kiosk-touch.rules  a polled touch screen reports every 4 ms
 
 // kioskMarker is the first line of every file the kiosk writes, by which
 // [System.Startup] finds the unit again.
@@ -33,9 +36,11 @@ func programPath(name string) string { return "/usr/local/bin/" + name }
 // display manager through its alias, so that enabling it disables the one of
 // the desktop, and runs labwc as root on the first virtual terminal, in a
 // session of its own that logind gives the seat to. labwc ends when the
-// program ends, and the unit starts both again.
-func renderUnit(name string, args []string) string {
-	cmd := shellQuote(append([]string{programPath(name)}, args...))
+// program ends, and the unit starts both again, as often as it takes: a
+// kiosk has nothing else to show. With a launcher, the session runs the
+// launcher with the program and its arguments.
+func renderUnit(name string, launcher, args []string) string {
+	cmd := shellQuote(slices.Concat(launcher, []string{programPath(name)}, args))
 	return kioskMarker + `
 # The kiosk of ` + name + `: it takes the place of the display manager and
 # runs the program full screen, as root. Turn it off and the display manager
@@ -44,6 +49,7 @@ func renderUnit(name string, args []string) string {
 Description=Kiosk of ` + name + `
 After=systemd-user-sessions.service plymouth-quit-wait.service getty@tty1.service
 Conflicts=getty@tty1.service
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -75,6 +81,23 @@ WantedBy=graphical.target
 `
 }
 
+// TouchRulePath is the udev rule of a kiosk for its touch screen; see
+// [renderTouchRule].
+const TouchRulePath = "/etc/udev/rules.d/70-gift-kiosk-touch.rules"
+
+// renderTouchRule makes a touch screen that the kernel polls report every
+// 4 ms instead of every 17. The Touch Displays of the Raspberry Pi have no
+// interrupt line on their DSI connector and are polled; the kernel counts in
+// steps of 4 ms, so 17 came out as 20 to 28 ms, fewer reports than frames,
+// and a list under a finger moved by one step and by two in turn. A screen
+// with an interrupt has no poll attribute and is left alone.
+func renderTouchRule() string {
+	return kioskMarker + `
+# Polled touch screens report every 4 ms instead of 17.
+ACTION=="add|change", SUBSYSTEM=="input", KERNEL=="input[0-9]*", ENV{ID_INPUT_TOUCHSCREEN}=="1", TEST=="poll", ATTR{poll}="4"
+`
+}
+
 // renderRCXML is the labwc configuration of a kiosk: no window decorations,
 // no menus and no key bindings, which would otherwise open a terminal, and
 // every touch screen sent as a mouse to output, if one is named, since an
@@ -101,11 +124,15 @@ func renderRCXML(output string) string {
 }
 
 // renderAutostart is the labwc autostart of a kiosk: it turns the screen as
-// the settings say before the program draws its first frame.
-func renderAutostart(output string, r Rotation) string {
+// the settings say before the program draws its first frame, and then
+// draws the background, a line of [renderBackground].
+func renderAutostart(output string, r Rotation, background string) string {
 	s := kioskMarker + "\n"
 	if output != "" {
 		s += fmt.Sprintf("wlr-randr --output %s --transform %s\n", shellQuote([]string{output}), transformOf(r))
+	}
+	if background != "" {
+		s += background + "\n"
 	}
 	return s
 }

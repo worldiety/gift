@@ -1,0 +1,32 @@
+# How gift-kiosk-installer installs this example as the kiosk of a device:
+#
+#   sudo go run github.com/worldiety/gift/cmd/kiosk-installer@latest github.com/worldiety/gift/cmd/example-kiosk install
+#
+# The device then fetches, builds and installs it again at every start, when
+# the branch moved.
+
+name: example-kiosk
+
+# The settings change the network through NetworkManager.
+packages:
+  - network-manager
+
+# Behind the program from the start of the session, while it is built and
+# whenever it restarts; each screen gets the one closest to its shape.
+background:
+  - img/background-16x9.jpg
+  - img/background-9x16.jpg
+  - img/background-16x10.jpg
+
+# After every new build, as root in this directory. It must be repeatable.
+post_script:
+  # Keep the journal over restarts; Raspberry Pi OS keeps it in memory, and
+  # a kiosk that misbehaved last night has nothing to tell then.
+  - |
+    conf=/etc/systemd/journald.conf.d/90-example-kiosk.conf
+    if [ ! -f "$conf" ]; then
+      mkdir -p "$(dirname "$conf")"
+      printf '[Journal]\nStorage=persistent\nSystemMaxUse=200M\n' > "$conf"
+      systemctl restart systemd-journald
+    fi
+  - echo "installed $GIFT_KIOSK_NAME from $(git -C "$GIFT_KIOSK_SOURCE" rev-parse --short HEAD)"

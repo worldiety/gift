@@ -69,7 +69,9 @@ func (s *simulated) reset() {
 		{Name: "openssl", Current: "3.5.4-1~deb13u1", Candidate: "3.5.4-1~deb13u2"},
 		{Name: "labwc", Current: "0.9.2-1+rpt2", Candidate: "0.9.3-1+rpt1"},
 	}
-	s.startup = Startup{Installed: true, Executable: "/usr/local/bin/werkbank", Boot: BootKiosk, Desktop: true, Kiosk: true}
+	s.startup = Startup{Installed: true, Executable: "/usr/local/bin/werkbank", Boot: BootKiosk, Desktop: true, Kiosk: true,
+		Source: &Source{Package: "example.com/werkbank/cmd/werkbank", Repository: "https://git.example.com/werkbank.git",
+			Branch: "main", Revision: "5f3c2a9e8b71d04c6a2e9f1b3d7c8e5a4b2f6d90", Installed: time.Date(2026, 11, 30, 6, 12, 0, 0, time.UTC)}}
 	s.display = Display{Output: "DSI-1", Width: 1280, Height: 720, WidthMM: 155, HeightMM: 87,
 		Rotation: Rotate90, Brightness: 0.8, HasBrightness: true}
 	s.clock = Clock{Zone: "Europe/Berlin", NTP: true, Synchronized: true}

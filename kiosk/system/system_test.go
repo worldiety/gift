@@ -110,13 +110,14 @@ func TestWlrRandrPutsThePanelFirstAndTurnsItsSize(t *testing.T) {
 }
 
 func TestTheKioskUnitTakesThePlaceOfTheDisplayManager(t *testing.T) {
-	u := renderUnit("werkbank", []string{"-x", "it's"})
+	u := renderUnit("werkbank", nil, []string{"-x", "it's"})
 	for _, want := range []string{
 		"Alias=display-manager.service",
 		"Environment=GIFT_KIOSK=werkbank",
 		"PAMName=login",
 		"TTYPath=/dev/tty1",
 		"ExecStartPre=-/usr/bin/chvt 1",
+		"StartLimitIntervalSec=0",
 		`ExecStart=/usr/bin/labwc --config-dir /etc/werkbank/labwc --session "/usr/local/bin/werkbank -x 'it'\\''s'"`,
 	} {
 		if !strings.Contains(u, want) {
@@ -131,16 +132,38 @@ func TestTheKioskUnitTakesThePlaceOfTheDisplayManager(t *testing.T) {
 	}
 }
 
+// With a launcher the session runs the launcher, and the kiosk is still
+// found by the program it starts.
+func TestALauncherStartsTheProgramOfTheKiosk(t *testing.T) {
+	u := renderUnit("werkbank", []string{"/usr/local/sbin/gift-kiosk-installer", "launch"}, []string{"-x"})
+	want := `--session "/usr/local/sbin/gift-kiosk-installer launch /usr/local/bin/werkbank -x"`
+	if !strings.Contains(u, want) {
+		t.Fatalf("the unit lacks %q:\n%s", want, u)
+	}
+	if exe, ok := parseUnit(u); !ok || exe != "/usr/local/bin/werkbank" {
+		t.Fatalf("the unit is read as %q, %v", exe, ok)
+	}
+}
+
 func TestTheCompositorOfAKioskSendsTouchAsAMouseToThePanel(t *testing.T) {
 	rc := renderRCXML("DSI-1")
 	if !strings.Contains(rc, `<touch mapToOutput="DSI-1" mouseEmulation="yes"/>`) || !strings.Contains(rc, "<keybind") {
 		t.Fatal(rc)
 	}
-	if a := renderAutostart("DSI-1", Rotate270); !strings.Contains(a, "wlr-randr --output DSI-1 --transform 270") {
+	if a := renderAutostart("DSI-1", Rotate270, ""); !strings.Contains(a, "wlr-randr --output DSI-1 --transform 270") {
 		t.Fatal(a)
 	}
 	if e := renderEnvironment(map[string]string{"XKBLAYOUT": "de", "XKBMODEL": "pc105"}); !strings.Contains(e, "XKB_DEFAULT_LAYOUT=de") {
 		t.Fatal(e)
+	}
+}
+
+func TestAPolledTouchScreenReportsEveryFourMilliseconds(t *testing.T) {
+	r := renderTouchRule()
+	for _, want := range []string{kioskMarker, `ENV{ID_INPUT_TOUCHSCREEN}=="1"`, `TEST=="poll"`, `ATTR{poll}="4"`, `KERNEL=="input[0-9]*"`} {
+		if !strings.Contains(r, want) {
+			t.Errorf("the rule lacks %q:\n%s", want, r)
+		}
 	}
 }
 

@@ -116,7 +116,6 @@ var (
 	txtUnsupported     = str("err.unsupported", "This system does not support this.", "Dieses System unterstützt das nicht.")
 	txtWrongPassword   = str("err.wrong-password", "The password is wrong.", "Das Passwort ist falsch.")
 	txtNeedsAdmin      = str("err.needs-admin", "This needs the password of an administrator.", "Dafür ist das Passwort eines Administrators nötig.")
-	txtNotInstalled    = str("err.not-installed", "Install the program as the kiosk first; see Startup.", "Installiere das Programm zuerst als Kiosk, siehe Systemstart.")
 	txtNotIPv4         = vstr("err.not-ipv4", "“{value}” is not an IPv4 address.", "„{value}“ ist keine IPv4-Adresse.")
 	txtNotMask         = vstr("err.not-mask", "“{value}” is not a subnet mask.", "„{value}“ ist keine Subnetzmaske.")
 	txtPINLength       = str("err.pin-length", "A passcode has 4 or 6 digits.", "Ein Code hat 4 oder 6 Ziffern.")
@@ -238,11 +237,16 @@ var (
 
 // Updates, the startup and the passcode.
 var (
-	txtSupplier       = str("updates.supplier", "The updates of this device are managed by its supplier.", "Die Updates dieses Geräts verwaltet sein Anbieter.")
-	txtVersion        = vstr("version", "Version {v}", "Version {v}")
-	txtDownload       = str("download-install", "Download and Install", "Laden und installieren")
-	txtCheckUpdates   = str("check-updates", "Check for Updates", "Nach Updates suchen")
-	txtThisProgram    = str("this-program", "This Program", "Dieses Programm")
+	txtSupplier     = str("updates.supplier", "The updates of this device are managed by its supplier.", "Die Updates dieses Geräts verwaltet sein Anbieter.")
+	txtCheckUpdates = str("check-updates", "Check for Updates", "Nach Updates suchen")
+	txtThisProgram  = str("this-program", "This Program", "Dieses Programm")
+	txtSource       = str("source", "Source", "Quelle")
+	txtRevision     = str("revision", "Revision", "Revision")
+	txtSourceNote   = vstr("source.footer", "The kiosk installer updates {title} from its repository at every start of the device. A failed update leaves it as it is.",
+		"Der Kiosk-Installer aktualisiert {title} bei jedem Start des Geräts aus seinem Repository. Ein fehlgeschlagenes Update lässt es, wie es ist.")
+	txtRestartUpdate       = str("restart-update", "Restart and Update", "Neu starten und aktualisieren")
+	txtRestartUpdateDetail = vstr("restart-update.detail", "The device starts again and brings {title} up to date first, which can take a few minutes.",
+		"Das Gerät startet neu und bringt {title} vorher auf den neuesten Stand; das kann einige Minuten dauern.")
 	txtCheckingUpd    = str("checking-updates", "Checking for updates…", "Suche nach Updates …")
 	txtInstallUpdates = qstr("install-updates",
 		i18n.Quantities{One: "Install 1 Update", Other: "Install {n} Updates"},
@@ -267,12 +271,9 @@ var (
 	txtToDesktop   = str("to-desktop", "Switch to the Desktop Now", "Jetzt zum Desktop wechseln")
 	txtToKioskNote = str("to-kiosk.footer", "Ends the desktop and starts the kiosk now.", "Beendet den Desktop und startet jetzt den Kiosk.")
 	txtToKiosk     = str("to-kiosk", "Start the Kiosk Now", "Kiosk jetzt starten")
-	txtInstallNote = vstr("install.footer", "Copies {title} to /usr/local/bin and starts it full screen, as root, every time the device starts, in the place of the desktop. Nothing else is changed, and the desktop can be chosen here again.",
-		"Kopiert {title} nach /usr/local/bin und startet es bei jedem Start des Geräts bildschirmfüllend als root, anstelle des Desktops. Sonst wird nichts geändert, und der Desktop lässt sich hier wieder wählen.")
-	txtInstalling   = str("installing", "Installing…", "Wird installiert …")
-	txtInstalledNow = str("installed.now", "Installed. The device starts into the kiosk from now on.", "Installiert. Das Gerät startet ab jetzt in den Kiosk.")
-	txtInstallKiosk = str("install-kiosk", "Install as Kiosk", "Als Kiosk installieren")
-	txtNeedsLinux   = str("needs-linux", "Installing needs Linux with systemd; macOS is only viewed.", "Die Installation braucht Linux mit systemd; macOS wird nur angezeigt.")
+	txtInstaller   = str("installer", "Kiosk Installer", "Kiosk-Installer")
+	txtInstallNote = vstr("install.footer", "Run this on the device, which needs Go, to install {title} from its repository as the kiosk: it then starts full screen, as root, in the place of the desktop, and is brought up to date at every start. The desktop can be chosen here again.",
+		"Auf dem Gerät ausführen, das Go braucht, um {title} aus seinem Repository als Kiosk zu installieren: Es startet dann bildschirmfüllend als root anstelle des Desktops und wird bei jedem Start aktualisiert. Der Desktop lässt sich hier wieder wählen.")
 
 	txtPINFixed      = str("pin.fixed", "The passcode of this device is set by the program and cannot be changed here.", "Der Code dieses Geräts ist vom Programm festgelegt und kann hier nicht geändert werden.")
 	txtChangePIN     = str("pin.change", "Change Passcode", "Code ändern")

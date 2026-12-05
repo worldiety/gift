@@ -21,14 +21,13 @@ import (
 
 // actionEnv names what the program does as root instead of opening a
 // window: what the settings run through pkexec when the program runs on the
-// desktop without root. pkexec passes no environment of the caller, so it
-// runs env with the variable set, and no argument reaches the flags of the
-// program.
+// desktop without root, which is choosing what the device starts into.
+// pkexec passes no environment of the caller, so it runs env with the
+// variable set, and no argument reaches the flags of the program.
 const actionEnv = "GIFT_KIOSK_ACTION"
 
 // The actions of actionEnv.
 const (
-	actionInstall    = "install"
 	actionKiosk      = "kiosk"
 	actionDesktop    = "desktop"
 	actionKioskNow   = "kiosk-now"
@@ -39,10 +38,11 @@ const (
 // in a window on a desktop otherwise. It returns when the window closes.
 //
 // On a desktop the program runs without root. Its settings then only show
-// the system, and Startup offers to install it as the kiosk, which asks for
-// the password of an administrator through pkexec and runs the program
-// again as root, without a window; Run is where that run ends, so a
-// program calls it before it does anything else that needs a display.
+// the system; to choose what the device starts into, Startup asks for the
+// password of an administrator through pkexec and runs the program again as
+// root, without a window. Run is where that run ends, so a program calls it
+// before it does anything else that needs a display. The program is
+// installed as the kiosk by cmd/kiosk-installer.
 func Run(cfg Config) error {
 	if a := os.Getenv(actionEnv); a != "" {
 		return actHere(cfg, a)
@@ -112,8 +112,6 @@ func actHere(cfg Config, action string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
 	switch action {
-	case actionInstall:
-		return sys.Install(ctx, system.Installation{Name: cfg.Name, Boot: system.BootKiosk})
 	case actionKiosk:
 		return sys.SetBoot(ctx, system.BootKiosk, false)
 	case actionDesktop:
@@ -126,9 +124,10 @@ func actHere(cfg Config, action string) error {
 	return fmt.Errorf("kiosk: unknown action %q", action)
 }
 
-// canInstall reports whether the settings can install the program as the
-// kiosk: as root through the system, or on a Linux desktop through pkexec.
-func (k *Kiosk) canInstall() bool {
+// canSetBoot reports whether the settings can choose what the device
+// starts into: as root through the system, or on a Linux desktop through
+// pkexec.
+func (k *Kiosk) canSetBoot() bool {
 	if k.sys.Platform().Kind == system.SimulatedKind {
 		return true
 	}
@@ -140,15 +139,6 @@ func (k *Kiosk) canInstall() bool {
 	}
 	_, err := exec.LookPath("pkexec")
 	return err == nil
-}
-
-// install installs the program as the kiosk: directly as root, or
-// through pkexec.
-func (k *Kiosk) install(ctx context.Context) error {
-	if k.sys.Platform().Root || k.sys.Platform().Kind == system.SimulatedKind {
-		return k.sys.Install(ctx, system.Installation{Name: k.cfg.Name, Boot: system.BootKiosk})
-	}
-	return k.privileged(ctx, actionInstall)
 }
 
 // setBoot chooses what the device starts into: directly as root, or
@@ -165,7 +155,7 @@ func (k *Kiosk) setBoot(ctx context.Context, b system.Boot, now bool) error {
 // privileged runs the program again as root through pkexec, which asks for
 // the password of an administrator, to do action; see actionEnv.
 func (k *Kiosk) privileged(ctx context.Context, action string) error {
-	if !k.canInstall() {
+	if !k.canSetBoot() {
 		return system.ErrReadOnly
 	}
 	exe, err := os.Executable()

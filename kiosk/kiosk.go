@@ -43,8 +43,10 @@ type Config struct {
 	// with the home bar.
 	Apps []App
 	// Wallpaper is what lies behind the home screen, a picture best: the
-	// dock's glass blurs a picture once and keeps it. Nil is a gradient in
-	// the colours of the appearance.
+	// glass of the dock and of the program's cards blurs a picture once and
+	// keeps it, and reads anything else back from the screen every frame.
+	// Nil is a gradient in the colours of the appearance, drawn as a
+	// picture.
 	Wallpaper func(ctx *gift.Context, k *Kiosk) gift.View
 	// Status adds the program's items to the status bar, before Wi-Fi.
 	Status func(ctx *gift.Context, k *Kiosk) []StatusItem
@@ -82,10 +84,11 @@ type Config struct {
 	// protects the settings as a whole.
 	Protect Area
 
-	// Updates says which updates the settings offer, and AppUpdater where
-	// the program finds new versions of itself.
-	Updates    Updates
-	AppUpdater AppUpdater
+	// Updates says which updates of the operating system the settings
+	// offer. The program itself is installed and updated by
+	// cmd/kiosk-installer, at every start of the device; the settings show
+	// from where.
+	Updates Updates
 
 	// SizeClass fixes the layout of the settings; the zero value chooses by
 	// the width of the window.
@@ -137,11 +140,9 @@ const (
 	AreaApp
 )
 
-// Updates says which updates the settings offer. Nothing is offered unless
-// it is allowed here.
+// Updates says which updates of the operating system the settings offer.
+// Nothing is offered unless it is allowed here.
 type Updates struct {
-	// App offers new versions of the program from the AppUpdater.
-	App bool
 	// System offers the updates of the operating system's packages.
 	System bool
 	// Release offers an upgrade to a new release of the operating system,
@@ -683,8 +684,6 @@ func (k *Kiosk) errText(err error) string {
 		return k.tr(txtPINDigits)
 	case errors.Is(err, errPINRepeated):
 		return k.tr(txtPINRepeated)
-	case errors.Is(err, errNotInstalled):
-		return k.tr(txtNotInstalled)
 	case errors.Is(err, errNeedsAdmin):
 		return k.tr(txtNeedsAdmin)
 	case errors.As(err, &fe):
@@ -693,12 +692,8 @@ func (k *Kiosk) errText(err error) string {
 	return err.Error()
 }
 
-// errNotInstalled says that the program is not installed as the kiosk, and
-// errNeedsAdmin that pkexec found no administrator.
-var (
-	errNotInstalled = errors.New("kiosk: install the program as the kiosk first; see Startup")
-	errNeedsAdmin   = errors.New("kiosk: this needs the password of an administrator")
-)
+// errNeedsAdmin says that pkexec found no administrator.
+var errNeedsAdmin = errors.New("kiosk: this needs the password of an administrator")
 
 // fieldError is a field of a form that does not read: what it holds, and
 // the text that says so.

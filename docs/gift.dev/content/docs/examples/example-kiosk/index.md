@@ -31,9 +31,15 @@ go run ./cmd/example-kiosk                                           # the syste
 
 With `-simulate` the settings show a Raspberry Pi 5 that only pretends: networks to join, updates to install and a
 startup to switch, with nothing changed on your machine. Without it they show the system the program runs on:
-macOS read only, and the desktop of Raspberry Pi OS or Ubuntu without root, where **General → Startup → Install as
-Kiosk** makes the program the kiosk of the device, as
-[No install scripts](../../concepts/kiosks/#no-install-scripts) describes.
+macOS read only, and the desktop of Raspberry Pi OS or Ubuntu without root.
+
+On a Raspberry Pi with Go, the kiosk installer makes it the kiosk of the device from the repository, with the
+`install.yml` and the backgrounds beside its main package, and brings it up to date at every start, as
+[Installation and updates](../../concepts/kiosks/#installation-and-updates) describes:
+
+```bash
+sudo go run github.com/worldiety/gift/cmd/kiosk-installer@latest github.com/worldiety/gift/cmd/example-kiosk install
+```
 
 `-compact` and `-regular` fix the layout; without them the width of the window decides, at 680 logical pixels.
 `-width` and `-height` set the size of the window. The settings keep what is set in them, a passcode for instance,

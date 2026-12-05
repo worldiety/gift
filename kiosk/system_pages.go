@@ -2,8 +2,8 @@ package kiosk
 
 import (
 	"context"
-	"os"
-	"path/filepath"
+	"runtime/debug"
+	"strings"
 
 	"github.com/worldiety/i18n"
 
@@ -20,9 +20,10 @@ type updateRun struct {
 }
 
 func (k *Kiosk) updatesPage(ctx *gift.Context, n *navigator, _ string) gift.View {
+	st := use(ctx, k, "startup", k.sys.Startup)
 	var kids []gift.View
-	if k.cfg.Updates.App && k.cfg.AppUpdater != nil {
-		kids = append(kids, gift.Component("app", k.appUpdates))
+	if src := st.val.Source; src != nil {
+		kids = append(kids, gift.Component("program", func(ctx *gift.Context) gift.View { return k.programUpdates(ctx, *src) }))
 	}
 	if k.cfg.Updates.System {
 		kids = append(kids, gift.Component("system", k.systemUpdates))
@@ -30,97 +31,46 @@ func (k *Kiosk) updatesPage(ctx *gift.Context, n *navigator, _ string) gift.View
 	if k.cfg.Updates.Release {
 		kids = append(kids, gift.Component("release", k.releaseUpgrade))
 	}
-	if len(kids) == 0 {
+	if len(kids) == 0 && st.done {
 		kids = append(kids, status(k.tr(txtSupplier), false))
 	}
 	return scroll(kids...)
 }
 
-// appUpdates looks for a new version of the program and installs it in its
-// place, then starts it again.
-func (k *Kiosk) appUpdates(ctx *gift.Context) gift.View {
-	rel := ctx.State("release", (*AppRelease)(nil))
+// programUpdates shows where cmd/kiosk-installer updates the program from.
+// It does so at every start of the device, so updating is restarting.
+func (k *Kiosk) programUpdates(ctx *gift.Context, src system.Source) gift.View {
 	msg := ctx.State("msg", "")
-	busy := ctx.State("busy", false)
-	frac := ctx.State("frac", -1.0)
-	ctx.Read(rel)
+	confirm := ctx.State("confirm", false)
 	ctx.Read(msg)
-	ctx.Read(busy)
-	ctx.Read(frac)
-	check := func() {
-		busy.Set(true)
-		msg.Set(k.tr(txtChecking))
-		go func() {
-			r, err := k.cfg.AppUpdater.Check(context.Background())
-			k.post(func() {
-				busy.Set(false)
-				if err != nil {
-					msg.Set(k.errText(err))
-					return
-				}
-				if !newer(r.Version, k.cfg.Version) {
-					msg.Set(k.trv(txtUpToDate, i18n.String("name", k.cfg.Title)))
-					rel.Set(nil)
-					return
-				}
-				msg.Set("")
-				rel.Set(&r)
-			})
-		}()
+	ctx.Read(confirm)
+	rev := src.Revision
+	if len(rev) > 12 {
+		rev = rev[:12]
 	}
-	install := func() {
-		r := rel.Get()
-		busy.Set(true)
-		go func() {
-			err := k.installApp(context.Background(), *r, func(f float64) { k.post(func() { frac.Set(f) }) })
-			k.post(func() {
-				busy.Set(false)
-				frac.Set(-1)
-				if err != nil {
-					msg.Set(k.errText(err))
-				}
-			})
-		}()
+	rows := []gift.View{
+		value(k.cfg.Title, k.cfg.Version),
+		value(k.tr(txtSource), src.Package+"@"+src.Branch),
+		value(k.tr(txtRevision), rev+", "+k.dateShort(src.Installed)),
 	}
-	rows := []gift.View{value(k.cfg.Title, k.cfg.Version)}
-	if r := rel.Get(); r != nil {
-		rows = append(rows, ui.Row(k.trv(txtVersion, i18n.String("v", r.Version))).Subtitle(r.Notes).Key("kiosk.app.release"))
-		if f := frac.Get(); f >= 0 {
-			rows = append(rows, ui.Row("").Accessory(ui.ProgressBar(f).Flex(1)))
-		}
-		rows = append(rows, action("download", k.tr(txtDownload), false, busy.Get(), install))
+	footer := k.trv(txtSourceNote, i18n.String("title", k.cfg.Title))
+	if confirm.Get() {
+		footer = k.trv(txtRestartUpdateDetail, i18n.String("title", k.cfg.Title))
+		rows = append(rows,
+			action("update.restart", k.tr(txtRestart), false, false, func() {
+				confirm.Set(false)
+				msg.Set(k.tr(txtRestarting))
+				k.do(background(k.sys.Reboot), func(err error) {
+					if err != nil {
+						msg.Set(k.errText(err))
+					}
+				})
+			}),
+			action("update.cancel", k.tr(txtCancel), false, false, func() { confirm.Set(false) }))
 	} else {
-		rows = append(rows, action("check", k.tr(txtCheckUpdates), false, busy.Get(), check))
+		rows = append(rows, action("update", k.tr(txtRestartUpdate), false, !k.sys.Can(system.CanPower), func() { confirm.Set(true) }))
 	}
-	return ui.VStack(section(k.tr(txtThisProgram), "", rows...), status(msg.Get(), false)).Gap(6)
-}
-
-// installApp downloads a version of the program, puts it in the place of
-// the running one and restarts the kiosk.
-func (k *Kiosk) installApp(ctx context.Context, r AppRelease, progress func(float64)) error {
-	st, err := k.sys.Startup(ctx)
-	if err != nil {
-		return err
-	}
-	if !st.Installed || st.Executable == "" {
-		return errNotInstalled
-	}
-	path, err := k.cfg.AppUpdater.Download(ctx, r, filepath.Dir(st.Executable), progress)
-	if err != nil {
-		return err
-	}
-	if err := os.Chmod(path, 0o755); err != nil {
-		return err
-	}
-	if err := os.Rename(path, st.Executable); err != nil {
-		os.Remove(path)
-		return err
-	}
-	// The unit starts the program again when it ends.
-	if st.Kiosk {
-		k.post(func() { os.Exit(0) })
-	}
-	return nil
+	return ui.VStack(section(k.tr(txtThisProgram), footer, rows...), status(msg.Get(), false)).Gap(6)
 }
 
 // systemUpdates checks for and installs the updates of the packages of the
@@ -277,40 +227,27 @@ func (k *Kiosk) startupPage(ctx *gift.Context, n *navigator, _ string) gift.View
 	if s.Installed {
 		kids = append(kids, section(k.tr(txtStartInto), "",
 			ui.Row(k.cfg.Title).Subtitle(k.tr(txtFullScreen)).Accessory(check(s.Boot == system.BootKiosk)).
-				Disabled(!k.canInstall() || busy.Get()).OnTap(setBoot(system.BootKiosk, false)).Key("kiosk.boot.kiosk"),
+				Disabled(!k.canSetBoot() || busy.Get()).OnTap(setBoot(system.BootKiosk, false)).Key("kiosk.boot.kiosk"),
 			ui.Row(k.tr(txtDesktop)).Subtitle(k.trv(txtDesktopOf, i18n.String("name", k.sys.Platform().Name))).Accessory(check(s.Boot == system.BootDesktop)).
-				Disabled(!k.canInstall() || busy.Get() || !s.Desktop).OnTap(setBoot(system.BootDesktop, false)).Key("kiosk.boot.desktop"),
+				Disabled(!k.canSetBoot() || busy.Get() || !s.Desktop).OnTap(setBoot(system.BootDesktop, false)).Key("kiosk.boot.desktop"),
 		))
 		if s.Kiosk {
 			kids = append(kids, section("", k.tr(txtToDesktopNote),
-				action("desktop", k.tr(txtToDesktop), false, !k.canInstall() || !s.Desktop || busy.Get(), setBoot(system.BootDesktop, true))))
+				action("desktop", k.tr(txtToDesktop), false, !k.canSetBoot() || !s.Desktop || busy.Get(), setBoot(system.BootDesktop, true))))
 		} else {
 			kids = append(kids, section("", k.tr(txtToKioskNote),
-				action("kiosk", k.tr(txtToKiosk), false, !k.canInstall() || busy.Get(), setBoot(system.BootKiosk, true))))
+				action("kiosk", k.tr(txtToKiosk), false, !k.canSetBoot() || busy.Get(), setBoot(system.BootKiosk, true))))
 		}
-		kids = append(kids, section(k.tr(txtInstalled), "", value(k.tr(txtProgram), s.Executable)))
+		rows := []gift.View{value(k.tr(txtProgram), s.Executable)}
+		if s.Source != nil {
+			rows = append(rows, value(k.tr(txtSource), s.Source.Package+"@"+s.Source.Branch))
+		}
+		kids = append(kids, section(k.tr(txtInstalled), "", rows...))
 	} else {
-		footer := k.trv(txtInstallNote, i18n.String("title", k.cfg.Title))
-		install := func() {
-			busy.Set(true)
-			msg.Set(k.tr(txtInstalling))
-			go func() {
-				err := k.install(context.Background())
-				k.post(func() {
-					busy.Set(false)
-					msg.Set(k.errText(err))
-					if err == nil {
-						msg.Set(k.tr(txtInstalledNow))
-					}
-					st.reload()
-				})
-			}()
-		}
-		kids = append(kids, section(k.tr(txtKiosk), footer,
-			action("install", k.tr(txtInstallKiosk), false, busy.Get() || !k.canInstall(), install)))
-		if !k.canInstall() {
-			kids = append(kids, status(k.tr(txtNeedsLinux), false))
-		}
+		// One way installs a program as the kiosk: the kiosk installer,
+		// from the repository of its main package.
+		kids = append(kids, section(k.tr(txtKiosk), k.trv(txtInstallNote, i18n.String("title", k.cfg.Title)),
+			ui.Row(k.tr(txtInstaller)).Subtitle(system.InstallCommand(mainPackage())).Key("kiosk.install.command")))
 	}
 	kids = append(kids, status(msg.Get(), false))
 	return scroll(kids...)
@@ -375,4 +312,13 @@ func (k *Kiosk) passcodePage(ctx *gift.Context, n *navigator, _ string) gift.Vie
 			rev.Set(rev.Get() + 1)
 		})
 	})})
+}
+
+// mainPackage is the main package of the program, as the kiosk installer
+// takes it, or a stand-in if the build does not say.
+func mainPackage() string {
+	if bi, ok := debug.ReadBuildInfo(); ok && strings.Contains(bi.Path, ".") && !strings.HasSuffix(bi.Path, ".test") {
+		return bi.Path
+	}
+	return "example.com/app/cmd/app"
 }

@@ -177,8 +177,11 @@ func (k *Kiosk) generalPage(ctx *gift.Context, n *navigator, _ string) gift.View
 		p, _ := k.page(key)
 		return ui.Row(p.title).Value(value).Chevron(outline.AngleRight).OnTap(func() { n.push(key) }).Key("kiosk.row." + key)
 	}
+	// Software Update shows the updates of the system the program allows,
+	// and where the kiosk installer updates the program from.
+	st := use(ctx, k, "startup", k.sys.Startup)
 	rows := []gift.View{nav("about", "")}
-	if k.cfg.Updates.App && k.cfg.AppUpdater != nil || k.cfg.Updates.System || k.cfg.Updates.Release {
+	if k.cfg.Updates.System || k.cfg.Updates.Release || st.val.Source != nil {
 		rows = append(rows, nav("updates", ""))
 	}
 	rows2 := []gift.View{nav("storage", ""), nav("datetime", ""), nav("startup", "")}

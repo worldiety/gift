@@ -2,6 +2,7 @@ package kiosk
 
 import (
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/worldiety/gift"
@@ -69,11 +70,82 @@ func (k *Kiosk) wallpaper(ctx *gift.Context) gift.View {
 	if k.cfg.Wallpaper != nil {
 		return k.cfg.Wallpaper(ctx, k)
 	}
+	dark := ui.CurrentTheme().IsDark()
 	c := wallLight
-	if ui.CurrentTheme().IsDark() {
+	if dark {
 		c = wallDark
 	}
-	return ui.Box().Background(ui.LinearGradient(c[0], c[1]))
+	return wallView{top: c[0], bottom: c[1]}
+}
+
+// wallView is the default wallpaper: a vertical gradient drawn as a
+// picture, a texture two pixels wide that the GPU stretches to the screen.
+// The glass of the dock and of the program's cards blurs a picture once and
+// keeps it (see backend/ebiten/backdrop.go); over a gradient drawn as a
+// gradient every pane read the screen back every frame, which on a Raspberry
+// Pi 5 with a 10 inch panel cost a third of the frame. Until the texture is
+// resident it draws the gradient itself.
+type wallView struct{ top, bottom ui.Color }
+
+var wallType = gift.RegisterType("kiosk.wall")
+
+func (wallView) ViewType() gift.TypeID { return wallType }
+
+func (v wallView) Build(*gift.BuildContext) gift.Element {
+	n := &wallNode{v: v}
+	return gift.Element{Layouter: n, Painter: n}
+}
+
+type wallNode struct{ v wallView }
+
+// wallTextures are the uploaded gradients by their colours, one per
+// appearance, so that a wallpaper built again finds its texture and the
+// glass its blurred copy.
+var wallTextures = map[[2]ui.Color]render.ImageHandle{}
+
+// wallSteps is the height of the texture: steps of the colour, not of the
+// screen; the linear filter blends between them.
+const wallSteps = 256
+
+func (n *wallNode) Layout(_ *gift.LayoutContext, c geom.Constraints) geom.Size {
+	return c.Constrain(c.Max)
+}
+
+func (n *wallNode) Paint(ctx *gift.PaintContext) {
+	b := ctx.Bounds()
+	if id, ok := n.texture(ctx.Images()); ok {
+		ctx.Add(render.Op{Kind: render.OpImage, Bounds: b, Color: render.RGB(255, 255, 255), Image: id})
+		return
+	}
+	ctx.Add(render.Op{Kind: render.OpFillRect, Bounds: b, Color: n.v.top,
+		Material: ctx.AddMaterial(render.LinearGradient(n.v.top, n.v.bottom).Material())})
+}
+
+// texture uploads the gradient once and returns it while it is resident.
+func (n *wallNode) texture(im render.Images) (render.ImageID, bool) {
+	if im == nil {
+		return 0, false
+	}
+	key := [2]ui.Color{n.v.top, n.v.bottom}
+	if h, ok := wallTextures[key]; ok {
+		if id, ok := im.Resolve(h); ok {
+			return id, true
+		}
+		delete(wallTextures, key)
+	}
+	px := make([]byte, 2*4*wallSteps)
+	ch := func(a, b float32, t float32) byte { return byte(math.Round(float64(a+(b-a)*t) * 255)) }
+	for y := range wallSteps {
+		t := float32(y) / (wallSteps - 1)
+		r, g, bl := ch(n.v.top.R, n.v.bottom.R, t), ch(n.v.top.G, n.v.bottom.G, t), ch(n.v.top.B, n.v.bottom.B, t)
+		copy(px[y*8:], []byte{r, g, bl, 255, r, g, bl, 255})
+	}
+	h, ok := im.Acquire(render.Pixels{Pix: px, W: 2, H: wallSteps, Stride: 8})
+	if !ok {
+		return 0, false
+	}
+	wallTextures[key] = h
+	return h.ID, true
 }
 
 // home is the program's home screen.

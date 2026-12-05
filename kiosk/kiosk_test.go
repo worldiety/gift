@@ -545,3 +545,37 @@ func TestOpenPageOpensAPageOfTheProgram(t *testing.T) {
 	f.settle()
 	f.until(t, "the second page", f.shows("second"))
 }
+
+// The program comes from the kiosk installer: Software Update shows from
+// where, and updating is restarting the device.
+func TestSoftwareUpdateShowsTheSourceOfTheProgram(t *testing.T) {
+	f := newKiosk(t, geom.Sz(1100, 720), func(c *kiosk.Config) { c.Updates = kiosk.Updates{} })
+	f.tap(t, "kiosk.dock.settings")
+	f.tap(t, "kiosk.row.general")
+	f.tap(t, "kiosk.row.updates")
+	f.until(t, "the source", func() bool { return f.h.Exists(gifttest.ByText("example.com/werkbank/cmd/werkbank@main")) })
+	f.h.AssertExists(gifttest.ByText("5f3c2a9e8b71, Mon 30 Nov"))
+	f.tap(t, "kiosk.action.update")
+	f.tap(t, "kiosk.action.update.restart")
+	f.until(t, "the restart", func() bool { return f.h.Exists(gifttest.ByText("Restarting…")) })
+}
+
+// notInstalled is a system on which the program is not the kiosk yet.
+type notInstalled struct{ system.System }
+
+func (notInstalled) Startup(context.Context) (system.Startup, error) {
+	return system.Startup{Desktop: true}, nil
+}
+
+// There is one way to install a program as the kiosk, the kiosk installer,
+// and Startup says how.
+func TestStartupNamesTheCommandThatInstallsTheKiosk(t *testing.T) {
+	f := newKiosk(t, geom.Sz(1100, 720), func(c *kiosk.Config) { c.System = notInstalled{c.System} })
+	f.tap(t, "kiosk.dock.settings")
+	f.tap(t, "kiosk.row.general")
+	f.tap(t, "kiosk.row.startup")
+	f.until(t, "the command", f.shows("kiosk.install.command"))
+	if !f.h.Exists(gifttest.ByText(system.InstallCommand("example.com/app/cmd/app"))) {
+		t.Fatalf("the command is missing:\n%s", f.h.Dump())
+	}
+}

@@ -23,7 +23,10 @@
 // the first virtual terminal. [System.SetBoot] switches between that kiosk
 // and the desktop of the distribution. Nothing else is installed, no user
 // is created and no configuration of the desktop is changed, so going back
-// to the desktop is turning one unit off and another on.
+// to the desktop is turning one unit off and another on. An [Installation]
+// may bring pictures that swaybg shows behind the program, and a launcher
+// that the session runs in its place; cmd/kiosk-installer uses both to
+// update the program from its repository while the background shows.
 //
 // # Network changes that undo themselves
 //

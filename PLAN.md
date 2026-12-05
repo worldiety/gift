@@ -3798,6 +3798,11 @@ argv, Ethernet, statische Adressen, Updates, Neustart und Systeminfos fehlen,
 und zurueck zum Desktop fuehrt kein Weg. Recherche unter
 `research_notes/Kiosk Systemeinstellungen/`.
 
+Nachtrag (05.12.2026): Installation und Updates des Programms laufen nur
+noch ueber `cmd/kiosk-installer` (Abschnitt 53). "Install as Kiosk" in den
+Einstellungen und `AppUpdater`/`Manifest` sind entfernt; was unten dazu
+steht, ist Geschichte.
+
 ### Entscheidungen
 
 - Die Anwendung laeuft im Kiosk immer als root. Keine Installskripte: die
@@ -6737,6 +6742,120 @@ Emulator nicht zuverlaessig erkannt (TPS im Leerlauf?), gesondert
 untersuchen; der Fortschritt der Geste (`handleOnBackProgressed`) wird
 nicht an gift gereicht, ein Stack zeigt die Seite darunter also nicht
 schon waehrend der Geste.
+
+## 53. Kiosk-Installer: Installation und Updates aus dem Repository
+
+Anlass (05.12.2026): Fremde gift-Programme sollen sich auf einem frischen
+Raspberry Pi OS mit einer Zeile als Kiosk einrichten lassen und danach bei
+jedem Start aus ihrem Git-Repository aktualisieren, ohne eigene
+Installationsskripte (Vorbild: `scripts/install.sh`, `update.sh` und
+`provision.sh` von eventprint):
+
+    sudo go run github.com/worldiety/gift/cmd/kiosk-installer@latest github.com/owner/app/cmd/app install
+
+### Entscheidungen
+
+- Die Anzeige ist die vorhandene Kiosk-Sitzung aus `kiosk/system`
+  (Abschnitt 42): `<name>-kiosk.service` mit labwc als root auf tty1 im
+  Platz des Display-Managers. Damit finden die Einstellungen des
+  Kiosk-Pakets die Installation, Drehung und Startwahl wirken weiter.
+- Das Hintergrundbild zeichnet swaybg aus dem Autostart von labwc. Es steht
+  ab dem Start der Sitzung, waehrend des Updates und bei jedem Neustart des
+  Programms. `Installation.Backgrounds` kopiert die Bilder nach
+  `/etc/<name>/backgrounds`; jeder Bildschirm bekommt das Bild mit der
+  naechsten Form, davon das kleinste, das ihn fuellt (sonst das groesste).
+  Die Groesse kommt aus dem bevorzugten Modus in `/sys/class/drm`, gedreht
+  wie `kiosk.conf` sagt; `SetRotation` waehlt neu.
+- `Installation.Launcher`: Die Sitzung startet statt des Programms
+  `gift-kiosk-installer launch <programm>`. Der Launcher ruft
+  `systemctl start gift-kiosk-installer.service` auf, das wartet auf den
+  Oneshot dieses Starts oder kehrt sofort zurueck, und wird dann per exec
+  zum Programm, mit `args` und `env` aus `install.yml`. Der Update-Dienst
+  ist bewusst nicht vor der Kiosk-Unit eingeordnet, sonst bliebe der
+  Bildschirm waehrend des Baus dunkel.
+- `StartLimitIntervalSec=0` an der Kiosk-Unit: Ein Kiosk gibt nie auf.
+- Programm und Installer laufen als root ohne Sandbox, wie der Kiosk.
+- Ein fehlgeschlagenes Update (Netz, Bau, Pakete, post_script) laesst das
+  installierte Programm stehen und endet mit Erfolg; der naechste Start
+  versucht es erneut, weil die Revision erst nach Erfolg gespeichert wird.
+- `post_script` laeuft nach jedem Bau einer neuen Revision, nicht nur bei
+  Aenderung von `install.yml`: Ein Skript kopiert oft Dateien des
+  Repositorys, deren Aenderung `install.yml` nicht beruehrt. Es muss
+  wiederholbar sein. Wie in GitLab CI laeuft die Liste in einer Shell, jeder
+  Befehl wird vorher ausgegeben, der erste Fehler bricht ab.
+- Pakete nach Paketverwaltung (`packages: {apt: [...]}`), eine schlichte
+  Liste ist apt. Umgesetzt ist nur apt (Debian, Raspberry Pi OS, Ubuntu).
+- YAML liest `go.yaml.in/yaml/v3` (MIT/Apache), mit `KnownFields`, damit
+  Tippfehler auffallen. Die einzige neue Abhaengigkeit des Moduls.
+- Das Repository ergibt sich aus dem Paketpfad wie beim go-Kommando:
+  github.com fest, sonst das `go-import`-Tag von `?go-get=1`.
+- Gebaut wird mit `golang-go` der Distribution (`/usr/bin/go`, ein
+  Basispaket); `GOTOOLCHAIN=auto` holt die Version der `go.mod`. Die
+  Umgebung ist die von root (`HOME=/root`), mit dessen ueblichen Caches,
+  denselben wie bei `sudo go run`. Nie ein `go` aus PATH: Unter
+  `sudo go run` stand dort zuerst die Toolchain im Modul-Cache.
+- Ein Name, dessen `/etc/<name>` nicht vom Kiosk stammt, wird abgelehnt;
+  `uninstall` loescht nur Dateien mit der Markierung des Kiosks.
+
+### Ein Weg (Konsolidierung)
+
+Es gab drei Wege, ein gift-Programm als Kiosk auf ein Geraet zu bringen und
+aktuell zu halten: "Install as Kiosk" in den Einstellungen (kopiert das
+laufende Binary per pkexec), `Updates.App` mit `AppUpdater`/`Manifest`
+(fertige Binaries von einem Webserver) und den Installer. Es bleibt der
+Installer, fuer Installation und Updates:
+
+- Entfernt: `AppUpdater`, `AppRelease`, `Manifest`, `Config.AppUpdater`,
+  `Updates.App` und die Installation aus den Einstellungen samt
+  `GIFT_KIOSK_ACTION=install`. Niemand nutzte sie, eventprint auch nicht.
+- `system.Source` und `system.SourceFile`: Der Installer schreibt, woher er
+  das Programm hat (Paket, Repository, Zweig, Revision, Zeitpunkt);
+  `Startup.Source` liest es. Keine neue Methode an `System`; die
+  Simulation taeuscht eine Quelle vor.
+- Software Update zeigt "Dieses Programm" mit Quelle und Revision, sobald
+  `Startup.Source` da ist, und "Neu starten und aktualisieren" ist der
+  Neustart: Das Update laeuft ohnehin beim Start.
+- Startup zeigt ohne Installation den Befehl, der genau dieses Programm
+  installiert (`system.InstallCommand` mit dem Hauptpaket aus der
+  Build-Info). Das Umschalten zwischen Kiosk und Desktop bleibt, auch per
+  pkexec vom Desktop aus; das ist keine Installation.
+- `System.Install` bleibt, der Installer ruft es auf.
+
+### Leistung auf dem Raspberry Pi 5 (Nachtrag 05.12.2026)
+
+Die Werkbank (`cmd/example-kiosk`) ruckelte auf einem Pi 5 mit 10-Zoll-Panel
+(1200 x 1920, Dichte 1) mit rund 32 fps. Gemessen mit `-tags giftmetrics`,
+`gift-touchinject` (Control Center ziehen) und `gpu_stats` des v3d-Treibers:
+
+| Stand | Frame-Abstand p50 / p95 | GPU im Leerlauf | Glas pro Frame |
+|---|---|---|---|
+| vorher | 30,8 / 31,0 ms, auch ohne Eingabe | ~70 % | 4 live, 9 Durchgaenge, 5 Ziele |
+| Timer-Korrektur | 16,5 / 30,0 ms | 0 % | unveraendert |
+| plus Bild-Hintergrund | 16,5 / 20,3 ms, Mittel 17,4 | 3 % | 4 statisch, 0,01 Ziele |
+
+- `App.after` meldete fuer die ganze Wartezeit eines Timers eine Animation
+  an. Der Uhr-Ticker der Statusleiste wartet jede Minute auf die naechste
+  Minute und hielt so den ganzen Bildschirm dauerhaft am Zeichnen. Jetzt
+  wird nur die letzte Viertelsekunde angemeldet (`timerLead`), was bei
+  jeder Leerlauf-Rate ab vier Ticks pro Sekunde rechtzeitig weckt.
+- Glas ist nur ueber einem deckenden Bild statisch (backdrop.go). Der
+  Standard-Hintergrund des Kiosks war ein Verlauf, also lasen alle vier
+  Flaechen den Bildschirm jeden Frame zurueck. Er ist jetzt ein Verlauf als
+  Textur (2 x 256 Pixel, gestreckt), ohne Bild-Pipeline.
+- Touch: Die Touch Displays werden abgefragt (17 ms, real 20 bis 28 ms).
+  kiosk/system installiert eine udev-Regel, die Touchscreens mit
+  `poll`-Attribut auf 4 ms stellt.
+- Was bleibt: Das DSI-Panel haengt am Pi 5 an einem eigenen DRM-Geraet;
+  labwc setzt jeden Frame per GPU fuer das Panel um (beim Ziehen 53 bis 70 %
+  Last der Render-Queue). Ein Software-Cursor steht bis zur ersten
+  Beruehrung oben links.
+
+### Offen
+
+- Der Installer aktualisiert sich nicht selbst; ein erneutes `install`
+  tut es. Ein Programm koennte ihn im `post_script` aus seiner gift-Version
+  bauen.
+- Nur Updates beim Start, kein Zeitplan.
 
 ## Vorgemerkt: Fokusring als Halo ausserhalb
 

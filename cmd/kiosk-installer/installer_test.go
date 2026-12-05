@@ -1,0 +1,214 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestAnInstallYMLIsRead(t *testing.T) {
+	s, err := parseSpec([]byte(`
+name: werkbank
+packages:
+  - cups
+  - libturbojpeg0
+build:
+  tags: [kiosk, nofacecrop]
+  ldflags: -s -w
+  env:
+    CGO_ENABLED: 1
+args: [-lang, de]
+env:
+  WERKBANK_PRINTER: CZ01
+background:
+  - img/background-16x9.jpg
+  - ../shared/background-9x16.jpg
+post_script:
+  - install -m 0644 polkit/50-werkbank.rules /etc/polkit-1/rules.d/
+  - |
+    if ! lpstat -p CZ01; then
+      lpadmin -p CZ01 -E
+    fi
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.check("example.com/werkbank/cmd/app", "/src", "cmd/app"); err != nil {
+		t.Fatal(err)
+	}
+	if s.Name != "werkbank" || !slices.Equal(s.Packages["apt"], []string{"cups", "libturbojpeg0"}) {
+		t.Errorf("%+v", s)
+	}
+	if !slices.Equal(s.Build.Tags, []string{"kiosk", "nofacecrop"}) || s.Build.LDFlags != "-s -w" || s.Build.Env["CGO_ENABLED"] != "1" {
+		t.Errorf("build %+v", s.Build)
+	}
+	if !slices.Equal(s.Args, []string{"-lang", "de"}) || s.Env["WERKBANK_PRINTER"] != "CZ01" {
+		t.Errorf("args %v, env %v", s.Args, s.Env)
+	}
+	want := []string{"/src/cmd/app/img/background-16x9.jpg", "/src/cmd/shared/background-9x16.jpg"}
+	if got := s.backgrounds("/src", "cmd/app"); !slices.Equal(got, want) {
+		t.Errorf("backgrounds %v, want %v", got, want)
+	}
+	if len(s.PostScript) != 2 || !strings.HasPrefix(s.PostScript[1], "if ! lpstat") {
+		t.Errorf("post_script %q", s.PostScript)
+	}
+}
+
+func TestPackagesAndScriptsHaveTwoForms(t *testing.T) {
+	s, err := parseSpec([]byte("packages:\n  apt: [cups]\n  dnf: [cups-client]\npost_script: echo one\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(s.Packages["apt"], []string{"cups"}) || !slices.Equal(s.Packages["dnf"], []string{"cups-client"}) {
+		t.Errorf("%v", s.Packages)
+	}
+	if !slices.Equal(s.PostScript, Script{"echo one"}) {
+		t.Errorf("%q", s.PostScript)
+	}
+}
+
+func TestWithoutAnInstallYMLTheProgramIsNamedAfterItsDirectory(t *testing.T) {
+	s, err := parseSpec(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.check("example.com/app/cmd/gift-app", "/src", "cmd/gift-app"); err != nil || s.Name != "gift-app" {
+		t.Fatalf("%q, %v", s.Name, err)
+	}
+}
+
+func TestMistakesInAnInstallYMLAreFound(t *testing.T) {
+	for _, c := range []struct{ yml, want string }{
+		{"pakages: [cups]\n", "field pakages not found"},
+		{"name: Werk bank\n", "name"},
+		{"env:\n  1X: y\n", "not the name of a variable"},
+		{"background: [/etc/passwd]\n", "must be relative"},
+		{"background: [../../../etc/passwd]\n", "outside the repository"},
+		{"packages: [--force-yes]\n", "not a package"},
+		{"args: {a: b}\n", "cannot unmarshal"},
+	} {
+		s, err := parseSpec([]byte(c.yml))
+		if err == nil {
+			err = s.check("example.com/app/cmd/app", "/src", "cmd/app")
+		}
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%q: %v, want %q", c.yml, err, c.want)
+		}
+	}
+}
+
+// The post_script runs in one shell, shows each command and stops at the
+// first that fails.
+func TestThePostScriptStopsAtTheFirstFailure(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash")
+	}
+	s := Script{"X=it\\'s", "echo \"$X\"", "false", "echo never"}
+	out, err := exec.Command(bash, "-c", s.shell()).CombinedOutput()
+	if err == nil {
+		t.Fatal("the script did not fail")
+	}
+	got := string(out)
+	for _, want := range []string{"$ X=it\\'s\n", "$ echo \"$X\"\nit's\n", "$ false\n"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the output lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "never") {
+		t.Errorf("the script ran on:\n%s", got)
+	}
+}
+
+func TestARepositoryIsFoundForAPackage(t *testing.T) {
+	r, err := resolve(context.Background(), "github.com/owner/app/cmd/gift-app")
+	if err != nil || r.url != "https://github.com/owner/app.git" || r.dir != "cmd/gift-app" {
+		t.Fatalf("%+v, %v", r, err)
+	}
+	page := `<html><head>
+<meta name="go-source" content="example.com/x _ _ _">
+<meta content="example.com/kiosk git https://git.example.com/team/kiosk.git" name="go-import">
+</head></html>`
+	r, err = repositoryOf("example.com/kiosk/cmd/app", page)
+	if err != nil || r.url != "https://git.example.com/team/kiosk.git" || r.dir != "cmd/app" {
+		t.Fatalf("%+v, %v", r, err)
+	}
+	if r, err := repositoryOf("example.com/kiosk", page); err != nil || r.dir != "" {
+		t.Fatalf("the root: %+v, %v", r, err)
+	}
+	if _, err := repositoryOf("example.com/kiosky", page); err == nil {
+		t.Fatal("a prefix of a name was taken for the repository")
+	}
+	if _, err := repositoryOf("example.com/kiosk", `<meta name="go-import" content="example.com/kiosk hg https://x">`); err == nil {
+		t.Fatal("a Mercurial repository was taken")
+	}
+	for _, bad := range []string{"", "app", "github.com/owner/../x", "github.com/o/a b"} {
+		if err := checkPackage(bad); err == nil {
+			t.Errorf("%q was taken for a package", bad)
+		}
+	}
+	if pkg, branch := splitRef("github.com/o/a/cmd/app@stable"); pkg != "github.com/o/a/cmd/app" || branch != "stable" {
+		t.Errorf("%s, %s", pkg, branch)
+	}
+}
+
+func TestTheConfigurationIsWrittenAndReadBack(t *testing.T) {
+	c := Config{Package: "github.com/o/a/cmd/app", Repository: "https://github.com/o/a.git", Directory: "cmd/app", Branch: "main"}
+	b, err := c.render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(b), marker+"\n") || !strings.Contains(string(b), "branch: main\n") {
+		t.Fatalf("%s", b)
+	}
+	if u := renderUnit(); !strings.Contains(u, "ExecStart="+selfPath+" update\n") || !strings.Contains(u, "Type=oneshot") || strings.Contains(u, "Before=") {
+		t.Fatalf("%s", u)
+	}
+	if filepath.Dir(statePath) != varDir {
+		t.Fatal(statePath)
+	}
+}
+
+func TestFlagsMayFollowTheArguments(t *testing.T) {
+	fs := flag.NewFlagSet("install", flag.ContinueOnError)
+	noReboot := fs.Bool("no-reboot", false, "")
+	repo := fs.String("repo", "", "")
+	pos, err := parseArgs(fs, []string{"github.com/o/a/cmd/app", "install", "-no-reboot", "-repo", "/srv/a.git"})
+	if err != nil || !slices.Equal(pos, []string{"github.com/o/a/cmd/app", "install"}) || !*noReboot || *repo != "/srv/a.git" {
+		t.Fatalf("%v %v %v %q", pos, err, *noReboot, *repo)
+	}
+	env := mergeEnv([]string{"PATH=/bin", "HOME=/root"}, []string{"PATH=/usr/bin", "X=1"})
+	if !slices.Equal(env, []string{"HOME=/root", "PATH=/usr/bin", "X=1"}) {
+		t.Fatal(env)
+	}
+}
+
+// The install.yml of the kiosk example is valid and its pictures are there.
+func TestTheInstallYMLOfTheKioskExample(t *testing.T) {
+	b, err := os.ReadFile("../example-kiosk/install.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := parseSpec(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, _ := filepath.Abs("../..")
+	if err := s.check("github.com/worldiety/gift/cmd/example-kiosk", root, "cmd/example-kiosk"); err != nil {
+		t.Fatal(err)
+	}
+	bgs := s.backgrounds(root, "cmd/example-kiosk")
+	if s.Name != "example-kiosk" || len(bgs) != 3 {
+		t.Fatalf("%+v", s)
+	}
+	for _, p := range bgs {
+		if _, err := os.Stat(p); err != nil {
+			t.Error(err)
+		}
+	}
+}

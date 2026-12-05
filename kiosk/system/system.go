@@ -328,6 +328,33 @@ type Startup struct {
 	Desktop bool
 	// Kiosk reports that this process runs as the kiosk.
 	Kiosk bool
+	// Source is where cmd/kiosk-installer installed the program from, or
+	// nil if it did not.
+	Source *Source
+}
+
+// Source is where cmd/kiosk-installer, the way to install a program as the
+// kiosk, installs it from, and what it installed last. It updates the
+// program at every start of the device.
+type Source struct {
+	// Package is the main package, such as example.com/app/cmd/app, in
+	// Repository; Branch is the branch it follows.
+	Package    string `json:"package"`
+	Repository string `json:"repository"`
+	Branch     string `json:"branch"`
+	// Revision is the commit it built last, when it was Installed.
+	Revision  string    `json:"revision"`
+	Installed time.Time `json:"installed"`
+}
+
+// SourceFile is where cmd/kiosk-installer keeps the [Source] of what it
+// installed, as JSON.
+const SourceFile = "/var/lib/gift-kiosk-installer/state.json"
+
+// InstallCommand is the command that installs the program of the main
+// package pkg as the kiosk of a device.
+func InstallCommand(pkg string) string {
+	return "sudo go run github.com/worldiety/gift/cmd/kiosk-installer@latest " + pkg + " install"
 }
 
 // Installation describes the program to install as the kiosk.
@@ -338,6 +365,16 @@ type Installation struct {
 	Executable string
 	// Args are passed to the program when the kiosk starts it.
 	Args []string
+	// Launcher, if set, is a command that the session runs in place of the
+	// program, with the path of the program and Args appended. It starts
+	// the program when it is ready to, after an update for example.
+	Launcher []string
+	// Backgrounds are pictures, JPEG or PNG, shown behind the program from
+	// the start of the session: while it starts, while a Launcher waits and
+	// whenever the program restarts. Each screen gets the one closest to its
+	// shape and size. They are copied and replace those of an earlier
+	// installation.
+	Backgrounds []string
 	// Boot is what the device starts into from now on.
 	Boot Boot
 }

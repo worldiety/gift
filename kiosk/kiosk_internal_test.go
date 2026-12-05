@@ -61,17 +61,6 @@ func TestAConfigurationIsReadFromItsFields(t *testing.T) {
 	}
 }
 
-func TestVersionsCompareByTheirNumbers(t *testing.T) {
-	for _, c := range []struct {
-		a, b string
-		want bool
-	}{{"1.10.0", "1.9.3", true}, {"v2", "1.99", true}, {"1.0.0", "1.0.0", false}, {"1.0", "1.0.1", false}} {
-		if got := newer(c.a, c.b); got != c.want {
-			t.Errorf("newer(%q, %q) = %v", c.a, c.b, got)
-		}
-	}
-}
-
 func TestTheLanguageComesFromTheLocale(t *testing.T) {
 	t.Setenv("LC_ALL", "")
 	t.Setenv("LC_MESSAGES", "")

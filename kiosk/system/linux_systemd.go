@@ -4,6 +4,7 @@ package system
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -104,6 +105,12 @@ func (s *linuxSystem) Startup(ctx context.Context) (Startup, error) {
 	if name != "" && currentManager() == unitName(name) {
 		st.Boot = BootKiosk
 	}
+	if b, err := os.ReadFile(SourceFile); err == nil {
+		var src Source
+		if json.Unmarshal(b, &src) == nil && src.Package != "" {
+			st.Source = &src
+		}
+	}
 	return st, nil
 }
 
@@ -117,7 +124,11 @@ func (s *linuxSystem) Install(ctx context.Context, in Installation) error {
 	// The compositor and Xwayland, for Ebiten's X11 window. Raspberry Pi OS
 	// has them; Ubuntu has them in universe.
 	var missing []string
-	for bin, pkg := range map[string]string{"/usr/bin/labwc": "labwc", "/usr/bin/Xwayland": "xwayland", "/usr/bin/wlr-randr": "wlr-randr"} {
+	tools := map[string]string{"/usr/bin/labwc": "labwc", "/usr/bin/Xwayland": "xwayland", "/usr/bin/wlr-randr": "wlr-randr"}
+	if len(in.Backgrounds) > 0 {
+		tools["/usr/bin/swaybg"] = "swaybg"
+	}
+	for bin, pkg := range tools {
 		if !fileExists(bin) {
 			missing = append(missing, pkg)
 		}
@@ -155,17 +166,31 @@ func (s *linuxSystem) Install(ctx context.Context, in Installation) error {
 	if b, err := os.ReadFile("/etc/default/keyboard"); err == nil {
 		keyboard = parseKeyFile(strings.ReplaceAll(string(b), `"`, ""))
 	}
+	if err := copyBackgrounds(in.Backgrounds, backgroundDir(in.Name)); err != nil {
+		return err
+	}
+	rotation := rotationOf(conf["rotation"])
+	background := renderBackground(loadBackgrounds(backgroundDir(in.Name)), connectedScreens("/sys/class/drm", output, rotation))
 	files := map[string]string{
 		dir + "/kiosk.conf":        renderKeyFile(conf),
 		dir + "/labwc/rc.xml":      renderRCXML(output),
-		dir + "/labwc/autostart":   renderAutostart(output, rotationOf(conf["rotation"])),
+		dir + "/labwc/autostart":   renderAutostart(output, rotation, background),
 		dir + "/labwc/environment": renderEnvironment(keyboard),
-		unitPath(in.Name):          renderUnit(in.Name, in.Args),
+		unitPath(in.Name):          renderUnit(in.Name, in.Launcher, in.Args),
 	}
 	for p, content := range files {
 		if err := writeAtomic(p, []byte(content), 0o644); err != nil {
 			return err
 		}
+	}
+	if b, err := os.ReadFile(TouchRulePath); err != nil || string(b) != renderTouchRule() {
+		if err := writeAtomic(TouchRulePath, []byte(renderTouchRule()), 0o644); err != nil {
+			return err
+		}
+		// At once too, not only from the next start; a failure only costs
+		// the faster touch until then.
+		run(ctx, nil, "udevadm", "control", "--reload-rules")
+		run(ctx, nil, "udevadm", "trigger", "--subsystem-match=input", "--action=change")
 	}
 	sd, err := s.systemd()
 	if err != nil {
@@ -205,6 +230,33 @@ func copyExecutable(src, dst string) error {
 	}
 	out.Close()
 	return os.Rename(tmp, dst)
+}
+
+// copyBackgrounds puts the pictures into dir in the place of those that
+// were there.
+func copyBackgrounds(srcs []string, dir string) error {
+	if err := os.RemoveAll(dir); err != nil {
+		return err
+	}
+	if len(srcs) == 0 {
+		return nil
+	}
+	seen := map[string]bool{}
+	for _, src := range srcs {
+		base := filepath.Base(src)
+		if seen[base] {
+			return fmt.Errorf("system: two backgrounds are named %s", base)
+		}
+		seen[base] = true
+		b, err := os.ReadFile(src)
+		if err != nil {
+			return fmt.Errorf("system: background: %w", err)
+		}
+		if err := writeAtomic(filepath.Join(dir, base), b, 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // panelOutput is the name of the DSI panel, the screen a kiosk's housing
@@ -352,7 +404,8 @@ func (s *linuxSystem) SetRotation(ctx context.Context, r Rotation) error {
 		if err := writeAtomic(dir+"/kiosk.conf", []byte(renderKeyFile(conf)), 0o644); err != nil {
 			return err
 		}
-		return writeAtomic(dir+"/labwc/autostart", []byte(renderAutostart(d.Output, r)), 0o644)
+		background := renderBackground(loadBackgrounds(backgroundDir(name)), connectedScreens("/sys/class/drm", d.Output, r))
+		return writeAtomic(dir+"/labwc/autostart", []byte(renderAutostart(d.Output, r, background)), 0o644)
 	}
 	return nil
 }

@@ -221,7 +221,9 @@ may as a member of the group `input`: every finger, so a pinch works, and every 
 the frame so that a dragged list moves without judder on a panel that samples at 50 Hz. The emulated mouse is
 ignored while a finger is down. `backend.Config.Touchscreen` names the device or turns this `"off"`; see
 [Gestures](../gestures/#touch-screens-on-linux). gift still cannot tell a kiosk from a desktop by the input, which is
-why the on-screen keyboard has an explicit switch.
+why the on-screen keyboard has an explicit switch. The Touch Displays of the Raspberry Pi have no interrupt line and
+are polled, by default every 17 ms, which the kernel rounds to 20 to 28 ms: fewer reports than frames. The kiosk
+installs a udev rule that polls every touch screen with a `poll` attribute every 4 ms.
 
 **Performance.** 1080p at 60 Hz on a Raspberry Pi is a target, not a verified guarantee. Measure on your device
 with the `giftmetrics` build tag and `GIFT_METRICS=1`; see [Diagnostics](../diagnostics/). If you pass a `Logger` in `backend.Config`,
@@ -368,14 +370,65 @@ its own words, a package's status during an update say, stays as the system says
 with the layout of `Config.Language` or of the locale, without the fallback to English: a French device gets a
 French keyboard even though its settings are in English.
 
-### No install scripts
+### Installation and updates
 
-Start the program on the desktop of the device. There it runs in a window, without root, and its settings only
-show the system. **General → Startup → Install as Kiosk** asks for the password of an administrator and installs
-it: the binary goes to `/usr/local/bin/<Name>`, and a systemd unit `<Name>-kiosk.service` takes the place of the
-display manager. That unit runs the labwc compositor with the program as its only client, as root, on the first
-virtual terminal, so the program can watch, repair, update and configure the system. Nothing else is installed or
-changed. The same page switches back to the desktop, at the next start or at once, and to the kiosk again.
+There is one way to install a gift program as the kiosk of a device and to keep it up to date: the kiosk
+installer, `cmd/kiosk-installer`. It installs the program from its Git repository and brings it up to date at every
+start of the device. On a fresh Raspberry Pi OS with Go installed
+(`sudo apt install golang-go` is enough; the toolchain of the program's `go.mod` comes by itself):
+
+```bash
+sudo go run github.com/worldiety/gift/cmd/kiosk-installer@latest github.com/owner/app/cmd/app install
+```
+
+`github.com/owner/app/cmd/app@stable` follows a branch other than the default one; `-repo` and `-dir` name the
+repository and the directory of the package when the path of the package does not lead there. The installer:
+
+1. installs what a kiosk of gift needs: labwc, Xwayland, wlr-randr, swaybg and OpenGL;
+2. copies itself to `/usr/local/sbin/gift-kiosk-installer` and writes its unit `gift-kiosk-installer.service`;
+3. clones the repository to `/var/lib/gift-kiosk-installer/src`, installs the packages that the program's
+   `install.yml` names, builds the program and runs the `post_script` of `install.yml`;
+4. installs the program as the kiosk: the binary goes to `/usr/local/bin/<name>`, and a systemd unit
+   `<name>-kiosk.service` takes the place of the display manager. That unit runs the labwc compositor with the
+   program as its only client, as root, on the first virtual terminal, so the program can watch, repair and
+   configure the system. Then the installer enables its own unit and restarts the device.
+
+At every start the kiosk's session shows the background of `install.yml` at once, while
+`gift-kiosk-installer.service` fetches the branch. When it moved, the unit resets the checkout to it, installs the
+packages, builds, runs the `post_script` and installs the new program; only then does the session start the
+program. A failed update, or one without a network, leaves the installed program as it was. The program and the
+installer run as root, without a sandbox.
+
+`install.yml` lies beside the main package. Every part of it is optional:
+
+```yaml
+name: werkbank              # /usr/local/bin/werkbank and werkbank-kiosk.service; else the directory
+packages:                   # apt; a map by package manager, apt: [...], works too
+  - cups
+  - libturbojpeg0
+build:
+  tags: [kiosk]
+  ldflags: -s -w
+  env: {CGO_ENABLED: "1"}
+args: [-lang, de]           # what the program is started with
+env: {WERKBANK_PRINTER: CZ01}
+background:                 # relative to install.yml; each screen gets the closest in shape and size
+  - img/background-16x9.jpg
+  - img/background-9x16.jpg
+post_script:                # bash, as root, in this directory, after every new build; stops at the first error
+  - install -m 0644 polkit/50-werkbank.rules /etc/polkit-1/rules.d/
+```
+
+The `post_script` runs at the installation and after every update that builds a new revision, so it must be
+repeatable. It sees `GIFT_KIOSK_NAME`, `GIFT_KIOSK_PROGRAM`, the program just built, and `GIFT_KIOSK_SOURCE`, the
+checkout. `sudo gift-kiosk-installer status` shows what is installed, `sudo gift-kiosk-installer update -restart`
+updates from a shell and restarts the kiosk, and `sudo gift-kiosk-installer uninstall` removes the kiosk and the
+installer and returns to the desktop; the packages stay. The [kiosk example](../../examples/example-kiosk/) has an
+`install.yml`.
+
+In the settings of the kiosk, **General → Software Update** shows where the program comes from and the revision
+installed, and restarts the device to update it; **General → Startup** switches between the kiosk and the desktop,
+at the next start or at once, and on a device without the kiosk it shows the command that installs this program.
 
 ### Two layouts
 
@@ -398,10 +451,10 @@ settings need it, and a program can use it on its own:
 - **macOS** read only: what the Mac is, its storage and its network.
 - **`system.Simulated`**, a Raspberry Pi that only pretends, for tests and demos.
 
-Updates are allowed by the program: `Updates.App` with an `AppUpdater` such as `kiosk.Manifest` for new versions
-of the program itself, `Updates.System` for the packages of the operating system, and `Updates.Release` for an
-upgrade to the next release where the system supports one in place, which is Ubuntu; Raspberry Pi OS is upgraded
-by installing a new image.
+The updates of the system are allowed by the program: `Updates.System` for the packages of the operating system,
+and `Updates.Release` for an upgrade to the next release where the system supports one in place, which is Ubuntu;
+Raspberry Pi OS is upgraded by installing a new image. The program itself is updated by the kiosk installer, see
+[Installation and updates](#installation-and-updates).
 
 ### The passcode
 
@@ -421,7 +474,12 @@ the count.
 - **Silent painters.** With `DrawOnDemand`, a painter that changes its output without asking for a paint shows a
   stale frame. Change the screen through state, or enroll with `PaintContext.Animate`.
 - **Endless animations.** An indeterminate progress bar or any view that re-arms its animation every frame keeps
-  the device at full rate and full draw.
+  the device at full rate and full draw. A timer of `After` does not: it keeps the device drawing only for the last
+  quarter second before it fires, so a clock that waits for the next minute costs nothing meanwhile.
+- **Glass over a gradient.** Glass over an opaque picture blurs the picture once and keeps it; glass over anything
+  else reads the screen back every frame, which on the tile based GPU of a Raspberry Pi costs milliseconds per pane.
+  Put a picture behind glass that covers much of the screen. The default wallpaper of the kiosk is a gradient drawn
+  as a picture for this reason.
 - **Keyboard placement.** The keyboard must be a *direct* child of the window or a [ZStack](../../components/layout/zstack/).
   Wrapped in another container, the window cannot recognize it and does not make room for it.
 - **Automation in production.** Never ship a kiosk binary built with `-tags giftauto`. It opens an unauthenticated
