@@ -906,8 +906,8 @@ type inputState struct {
 	anims []animation
 
 	// timers are the wake ups nodes asked for with [EventContext.After].
-	// Same shape and same reason again; see [App.tickTimers].
-	timers []animation
+	// Same reason again; see [App.tickTimers].
+	timers []timer
 
 	// focusScan is the reusable stack of the focus traversal; see
 	// [App.focusNeighbour].

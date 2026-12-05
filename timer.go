@@ -23,9 +23,12 @@ import (
 //
 // A node has at most one pending timer. Asking again replaces it, and a d of
 // zero or less cancels it. The timer is dropped when the node is unmounted or
-// hidden, like an [EventContext.Animate] enrolment, and it keeps the node
-// marked for repaint until it fires, so a backend that idles between frames
-// still ticks in time. The event goes to the node and does not bubble.
+// hidden, like an [EventContext.Animate] enrolment. For the last quarter of
+// a second before it fires it keeps the node marked for repaint, so a backend
+// that idles between frames ticks at its full rate in time; the wait before
+// costs nothing, so a timer a minute ahead, the clock of a status bar, does
+// not keep the screen drawing. The event goes to the node and does not
+// bubble.
 func (c *EventContext) After(d time.Duration) { c.app.after(c.cur, d) }
 
 // After is [EventContext.After] for the node being laid out. A layouter that
@@ -46,17 +49,38 @@ func (a *App) after(h scene.Handle, d time.Duration) {
 	}
 	// The repaint enrolment is what keeps the backend ticking until the
 	// deadline: an idle application would otherwise drop to its idle rate and
-	// fire a 300 ms decision a second late.
-	a.animate(h, d)
+	// fire a 300 ms decision a second late. Only the last stretch is enrolled;
+	// see [timerLead].
 	at := a.in.now + d
+	awake := d <= timerLead
+	if awake {
+		a.animate(h, d)
+	}
 	for i := range a.in.timers {
 		if a.in.timers[i].node == h {
-			a.in.timers[i].until = at
+			a.in.timers[i].until, a.in.timers[i].awake = at, awake
 			return
 		}
 	}
-	a.in.timers = append(a.in.timers, animation{node: h, until: at})
+	a.in.timers = append(a.in.timers, timer{node: h, until: at, awake: awake})
 }
+
+// timer is a pending [EventContext.After]: the node, its deadline, and
+// whether its repaint enrolment for the last stretch is in force.
+type timer struct {
+	node  scene.Handle
+	until time.Duration
+	awake bool
+}
+
+// timerLead is how long before its deadline a timer enrols its node for
+// repaint. It used to be the whole wait: the clock of the kiosk's status bar
+// arms a timer for the next minute, every minute, and so kept the whole
+// screen drawing at the full rate for good, which on a Raspberry Pi with a
+// large panel was every frame the GPU could make and left none for a finger.
+// A quarter of a second is more than two ticks at any idle rate of four or
+// more per second, so the timer is seen in time to raise the rate.
+const timerLead = 250 * time.Millisecond
 
 func (a *App) stopTimer(h scene.Handle) {
 	for i, tm := range a.in.timers {
@@ -78,6 +102,10 @@ func (a *App) tickTimers(now time.Duration) {
 			continue
 		}
 		if now < tm.until {
+			if !tm.awake && tm.until-now <= timerLead {
+				a.in.timers[i].awake = true
+				a.animate(tm.node, tm.until-now)
+			}
 			i++
 			continue
 		}
