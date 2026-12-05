@@ -42,6 +42,12 @@
 //	post_script:                # bash, as root, in this directory, after every new build
 //	  - install -m 0644 polkit/50-werkbank.rules /etc/polkit-1/rules.d/
 //
+// The installer brings itself up to date as well: when the program
+// requires a newer gift in its go.mod than the installer is, it builds the
+// installer of that version first and goes on as that one. A part of
+// install.yml that a newer gift knows thus reaches devices installed
+// before, when the program raises gift.
+//
 // What belongs to one device and not into the repository, a token or the
 // name of a printer, goes into /etc/default/<name> as KEY=value lines; the
 // launcher reads the file at every start of the program, over the env of

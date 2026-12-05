@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"testing"
@@ -236,6 +237,49 @@ not a line
 	for k, v := range want {
 		if got[k] != v {
 			t.Errorf("%s = %q, want %q", k, got[k], v)
+		}
+	}
+}
+
+func TestVersionsAreComparedAsSemanticVersions(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want int
+	}{
+		{"v0.0.0-20261205131814-3fa9c376dfa2", "v0.0.0-20261205121719-c4e5bfdb30db", 1},
+		{"v0.0.0-20261205121719-c4e5bfdb30db", "v0.0.0-20261205131814-3fa9c376dfa2", -1},
+		{"v0.0.0-20261205121719-c4e5bfdb30db", "v0.0.0-20261205121719-c4e5bfdb30db", 0},
+		{"v0.1.0", "v0.0.0-20261205131814-3fa9c376dfa2", 1},
+		{"v0.1.1-0.20261210000000-abcdef012345", "v0.1.0", 1},
+		{"v0.1.1-0.20261210000000-abcdef012345", "v0.1.1", -1},
+		{"v1.10.0", "v1.9.3", 1},
+		{"v1.0.0-rc.2", "v1.0.0-rc.10", -1},
+		{"v1.0.0-alpha", "v1.0.0-alpha.1", -1},
+		{"v2.0.0+incompatible", "v2.0.0", 0},
+	} {
+		if got := compareVersions(c.a, c.b); got != c.want {
+			t.Errorf("compareVersions(%s, %s) = %d, want %d", c.a, c.b, got, c.want)
+		}
+	}
+}
+
+// The version of the installer is gift's: the main module under go run,
+// a dependency when it was built in the module of a program, and unknown
+// from a checkout.
+func TestTheVersionOfTheInstallerIsGifts(t *testing.T) {
+	v := "v0.0.0-20261205131814-3fa9c376dfa2"
+	run := &debug.BuildInfo{Main: debug.Module{Path: giftModule, Version: v}}
+	inApp := &debug.BuildInfo{Main: debug.Module{Path: "github.com/o/app", Version: "(devel)"},
+		Deps: []*debug.Module{{Path: "go.yaml.in/yaml/v3", Version: "v3.0.5"}, {Path: giftModule, Version: v}}}
+	checkout := &debug.BuildInfo{Main: debug.Module{Path: giftModule, Version: "(devel)"}}
+	replaced := &debug.BuildInfo{Main: debug.Module{Path: "github.com/o/app"},
+		Deps: []*debug.Module{{Path: giftModule, Version: v, Replace: &debug.Module{Path: "../gift"}}}}
+	for name, c := range map[string]struct {
+		bi   *debug.BuildInfo
+		want string
+	}{"go run": {run, v}, "in the app": {inApp, v}, "checkout": {checkout, ""}, "replaced": {replaced, ""}} {
+		if got := versionOf(c.bi); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}
 	}
 }

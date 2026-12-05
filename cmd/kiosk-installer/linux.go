@@ -109,6 +109,11 @@ func cmdInstall(args []string) error {
 	if err != nil {
 		return err
 	}
+	if up, err := upgradeSelf(ctx, c); err != nil {
+		note("the installer stays as it is: %v", err)
+	} else if up {
+		return reexec()
+	}
 	prev, _ := loadState()
 	if _, err := apply(ctx, sys, p, c, prev, rev, system.BootKiosk); err != nil {
 		return err
@@ -195,6 +200,13 @@ func update(ctx context.Context, restart bool) error {
 	if _, err := gitOut(ctx, "clean", "-ffdxq"); err != nil {
 		return err
 	}
+	// The program may require a newer gift than this installer is, one
+	// that knows a part of install.yml this one does not.
+	if up, err := upgradeSelf(ctx, c); err != nil {
+		note("the installer stays as it is: %v", err)
+	} else if up {
+		return reexec()
+	}
 	// Somebody may have chosen the desktop in the settings of the kiosk;
 	// an update keeps that.
 	boot := system.BootKiosk
@@ -230,6 +242,10 @@ func apply(ctx context.Context, sys system.System, p packager, c Config, prev St
 	}
 	spec, err := parseSpec(raw)
 	if err != nil {
+		if strings.Contains(err.Error(), "not found in type") {
+			err = fmt.Errorf("%w; this installer is gift %s, which does not know that part: the program raises gift in its go.mod, or it is installed with kiosk-installer@<commit of gift>",
+				err, cmpOr(installerVersion(), "built from a checkout"))
+		}
 		return State{}, err
 	}
 	if err := spec.check(c.Package, srcDir, c.Directory); err != nil {
@@ -383,6 +399,7 @@ func cmdStatus(args []string) error {
 	fmt.Printf("repository  %s (%s)\n", c.Repository, cmpOr(c.Directory, "."))
 	v, _ := output(ctx, goPath, "env", "GOVERSION")
 	fmt.Printf("go          %s (%s), with GOTOOLCHAIN=auto the version of go.mod\n", goPath, cmpOr(v, "missing"))
+	fmt.Printf("installer   %s\n", cmpOr(installerVersion(), "built from a checkout"))
 	if st.Name != "" {
 		fmt.Printf("kiosk       %s, /usr/local/bin/%s\n", st.Name, st.Name)
 		fmt.Printf("revision    %s, installed %s\n", st.Revision, st.Installed.Local().Format(time.DateTime))
@@ -454,6 +471,57 @@ func lock() (unlock func(), err error) {
 		}
 	}
 	return func() { f.Close() }, nil
+}
+
+// upgradedEnv is set for an installer that a newer one started in its own
+// place, so that it does not try again.
+const upgradedEnv = "GIFT_KIOSK_INSTALLER_UPGRADED"
+
+// upgradeSelf brings the installer up to the version of gift that the
+// program requires in its go.mod, if that is newer than this one: it builds
+// that installer in the module of the program, puts it at selfPath and
+// reports true, and the caller then starts it in its own place. That is
+// how a part of install.yml that a newer gift knows reaches devices that
+// were installed before: the program raises gift. An installer built from
+// a checkout is kept, and so is one when the build fails, without a
+// network say; the next start tries again.
+func upgradeSelf(ctx context.Context, c Config) (bool, error) {
+	cur := installerVersion()
+	if os.Getenv(upgradedEnv) != "" || cur == "" {
+		return false, nil
+	}
+	appDir := filepath.Join(srcDir, c.Directory)
+	cmd := exec.CommandContext(ctx, goPath, "list", "-m", "-f", "{{if .Replace}}{{.Replace.Version}}{{else}}{{.Version}}{{end}}", giftModule)
+	cmd.Dir, cmd.Env = appDir, toolEnv()
+	out, err := cmd.Output()
+	want := strings.TrimSpace(string(out))
+	if err != nil || !strings.HasPrefix(want, "v") || compareVersions(want, cur) <= 0 {
+		return false, nil
+	}
+	step("bringing the installer from %s to %s, which %s requires", cur, want, c.Package)
+	bin := filepath.Join(buildDir, "gift-kiosk-installer.new")
+	if err := os.MkdirAll(buildDir, 0o755); err != nil {
+		return false, err
+	}
+	// -mod=mod: the go.sum of the program lacks what only the installer
+	// needs. The checkout is reset before it is built anyway.
+	env := mergeEnv(toolEnv(), []string{"GOFLAGS=-mod=mod"})
+	if err := run(ctx, appDir, env, goPath, "build", "-trimpath", "-o", bin, giftModule+"/cmd/kiosk-installer"); err != nil {
+		return false, err
+	}
+	defer os.Remove(bin)
+	b, err := os.ReadFile(bin)
+	if err != nil {
+		return false, err
+	}
+	return true, writeAtomic(selfPath, b, 0o755)
+}
+
+// reexec starts the installer at selfPath in the place of this process,
+// with the same arguments. The lock goes with the old process.
+func reexec() error {
+	env := mergeEnv(os.Environ(), []string{upgradedEnv + "=1"})
+	return syscall.Exec(selfPath, append([]string{selfPath}, os.Args[1:]...), env)
 }
 
 // checkOwner refuses a name whose files belong to something else than a

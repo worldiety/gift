@@ -6884,9 +6884,16 @@ Die Werkbank (`cmd/example-kiosk`) ruckelte auf einem Pi 5 mit 10-Zoll-Panel
 
 ### Offen
 
-- Der Installer aktualisiert sich nicht selbst; ein erneutes `install`
-  tut es. Ein Programm koennte ihn im `post_script` aus seiner gift-Version
-  bauen.
+- Erledigt (05.12.2026): Der Installer aktualisiert sich selbst. Verlangt
+  die `go.mod` des Programms ein neueres gift als den Installer
+  (`go list -m`, Version aus der Build-Info), baut das Update erst den
+  Installer dieser Version im Modul des Programms (`-mod=mod`, weil dessen
+  go.sum nur das Programm kennt), legt ihn nach `/usr/local/sbin` und macht
+  per exec mit ihm weiter; eine Umgebungsvariable verhindert eine zweite
+  Runde. Nur aufwaerts; ein Installer aus einem Checkout bleibt. Anlass:
+  eventprint nutzte `session:`, und `@latest` lieferte der Proxy noch eine
+  Weile als den Stand davor; ein Geraet mit altem Installer haette jedes
+  Update an dem unbekannten Feld scheitern lassen.
 - Nur Updates beim Start, kein Zeitplan.
 
 ## Vorgemerkt: Fokusring als Halo ausserhalb

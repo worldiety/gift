@@ -421,6 +421,11 @@ post_script:                # bash, as root, in this directory, after every new 
   - install -m 0644 polkit/50-werkbank.rules /etc/polkit-1/rules.d/
 ```
 
+The installer brings itself up to date too: when the program requires a newer gift in its `go.mod` than the
+installer on the device is, the update builds that installer first and goes on as it. A program that uses a part of
+`install.yml` that a newer gift brought raises gift, and its devices follow. A version just pushed can take a while
+to show up as `@latest` at the module proxy; `kiosk-installer@<commit>` takes it at once.
+
 What belongs to one device and not into the repository, a token or the name of a printer, goes into
 `/etc/default/<name>` as `KEY=value` lines; it is read at every start of the program, over the `env` of
 `install.yml`, and the commands of `session` see it too.
