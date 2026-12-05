@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Gift Demo
+Comment=A Go user interface drawn by gift inside a Silica application
+Icon=harbour-giftdemo
+Exec=harbour-giftdemo
+# The executable is the Qt launcher, a PIE exporting main, which the Silica
+# booster (mapplauncherd) loads like any Silica application. Should that fail
+# on a device, no-invoker starts it as a plain process.
+X-Nemo-Application-Type=silica-qt5
+
+[X-Sailjail]
+OrganizationName=de.worldiety
+ApplicationName=giftdemo
+# No Permissions key: the demo needs none of the optional permissions (no
+# network, no user files, no audio).
