@@ -411,13 +411,19 @@ build:
   ldflags: -s -w
   env: {CGO_ENABLED: "1"}
 args: [-lang, de]           # what the program is started with
-env: {WERKBANK_PRINTER: CZ01}
+env: {WERKBANK_DATA_DIR: /var/lib/werkbank}
+session:                    # beside the program in the kiosk's session, ending with it
+  - /usr/local/bin/werkbank-displays
 background:                 # relative to install.yml; each screen gets the closest in shape and size
   - img/background-16x9.jpg
   - img/background-9x16.jpg
 post_script:                # bash, as root, in this directory, after every new build; stops at the first error
   - install -m 0644 polkit/50-werkbank.rules /etc/polkit-1/rules.d/
 ```
+
+What belongs to one device and not into the repository, a token or the name of a printer, goes into
+`/etc/default/<name>` as `KEY=value` lines; it is read at every start of the program, over the `env` of
+`install.yml`, and the commands of `session` see it too.
 
 The `post_script` runs at the installation and after every update that builds a new revision, so it must be
 repeatable. It sees `GIFT_KIOSK_NAME`, `GIFT_KIOSK_PROGRAM`, the program just built, and `GIFT_KIOSK_SOURCE`, the

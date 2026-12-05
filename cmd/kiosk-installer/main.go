@@ -33,12 +33,19 @@
 //	  ldflags: -s -w
 //	  env: {CGO_ENABLED: "1"}
 //	args: [-lang, de]           # the arguments of the program
-//	env: {WERKBANK_PRINTER: CZ01}
+//	env: {WERKBANK_DATA_DIR: /var/lib/werkbank}
+//	session:                    # beside the program in the kiosk's session, ending with it
+//	  - /usr/local/bin/werkbank-displays
 //	background:                 # each screen gets the one closest to its shape and size
 //	  - img/background-16x9.jpg
 //	  - img/background-9x16.jpg
 //	post_script:                # bash, as root, in this directory, after every new build
 //	  - install -m 0644 polkit/50-werkbank.rules /etc/polkit-1/rules.d/
+//
+// What belongs to one device and not into the repository, a token or the
+// name of a printer, goes into /etc/default/<name> as KEY=value lines; the
+// launcher reads the file at every start of the program, over the env of
+// install.yml.
 //
 // The program and the installer run as root, without a sandbox, as the
 // kiosk of gift does.

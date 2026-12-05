@@ -33,6 +33,11 @@ type Spec struct {
 	// Args and Env are the arguments and the environment of the program.
 	Args []string          `yaml:"args"`
 	Env  map[string]string `yaml:"env"`
+	// Session are shell commands that run in the session of the kiosk
+	// beside the program, as root and with its environment: a loop that
+	// mirrors the panel onto a television, say. They start before the
+	// program and end with it.
+	Session []string `yaml:"session"`
 	// Background are pictures, relative to the directory of install.yml,
 	// shown behind the program from the start of the session. Each screen
 	// gets the one closest to its shape and size.
@@ -140,6 +145,11 @@ func (s *Spec) check(pkg, root, dir string) error {
 			return fmt.Errorf("%s: build: env: %q is not the name of a variable", specFile, k)
 		}
 	}
+	for _, c := range s.Session {
+		if strings.TrimSpace(c) == "" {
+			return fmt.Errorf("%s: session: an empty command", specFile)
+		}
+	}
 	for _, b := range s.Background {
 		if _, err := s.inside(root, dir, b); err != nil {
 			return err
@@ -192,4 +202,29 @@ func envList(m map[string]string) []string {
 // shellQuote quotes s for a shell.
 func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// parseEnvFile reads the KEY=value lines of a file such as
+// /etc/default/<name>: comments and empty lines are skipped, an export in
+// front is allowed and quotes around the value are taken off.
+func parseEnvFile(b []byte) map[string]string {
+	env := map[string]string{}
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		line = strings.TrimSpace(strings.TrimPrefix(line, "export "))
+		k, v, ok := strings.Cut(line, "=")
+		k = strings.TrimSpace(k)
+		if !ok || !envName.MatchString(k) {
+			continue
+		}
+		v = strings.TrimSpace(v)
+		if len(v) >= 2 && (v[0] == '"' || v[0] == '\'') && v[len(v)-1] == v[0] {
+			v = v[1 : len(v)-1]
+		}
+		env[k] = v
+	}
+	return env
 }

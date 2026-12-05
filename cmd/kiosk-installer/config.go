@@ -80,10 +80,18 @@ type State struct {
 	system.Source
 	// Name is the name of the kiosk.
 	Name string `json:"name"`
-	// Args and Env are what the launcher starts the program with.
-	Args []string          `json:"args,omitempty"`
-	Env  map[string]string `json:"env,omitempty"`
+	// Args and Env are what the launcher starts the program with, and
+	// Session what it starts beside it.
+	Args    []string          `json:"args,omitempty"`
+	Env     map[string]string `json:"env,omitempty"`
+	Session []string          `json:"session,omitempty"`
 }
+
+// deviceEnv is the file of a device's own settings for the kiosk name: what
+// belongs to this device and not into the repository, a token say. It is
+// read at every start of the program and takes precedence over the env of
+// install.yml.
+func deviceEnv(name string) string { return "/etc/default/" + name }
 
 func loadState() (State, error) {
 	var s State

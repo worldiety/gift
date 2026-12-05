@@ -25,6 +25,8 @@ build:
 args: [-lang, de]
 env:
   WERKBANK_PRINTER: CZ01
+session:
+  - werkbank-displays
 background:
   - img/background-16x9.jpg
   - ../shared/background-9x16.jpg
@@ -53,6 +55,9 @@ post_script:
 	want := []string{"/src/cmd/app/img/background-16x9.jpg", "/src/cmd/shared/background-9x16.jpg"}
 	if got := s.backgrounds("/src", "cmd/app"); !slices.Equal(got, want) {
 		t.Errorf("backgrounds %v, want %v", got, want)
+	}
+	if !slices.Equal(s.Session, []string{"werkbank-displays"}) {
+		t.Errorf("session %q", s.Session)
 	}
 	if len(s.PostScript) != 2 || !strings.HasPrefix(s.PostScript[1], "if ! lpstat") {
 		t.Errorf("post_script %q", s.PostScript)
@@ -209,6 +214,28 @@ func TestTheInstallYMLOfTheKioskExample(t *testing.T) {
 	for _, p := range bgs {
 		if _, err := os.Stat(p); err != nil {
 			t.Error(err)
+		}
+	}
+}
+
+// The settings of a device in /etc/default/<name>, as a shell would read
+// them.
+func TestTheSettingsOfADeviceAreRead(t *testing.T) {
+	got := parseEnvFile([]byte(`# Settings of this box
+EVENTPRINT_PRINTER=CZ01
+export EVENTPRINT_RELAY_TOKEN="a b=c"
+EVENTPRINT_ROTATE='left'
+  NO_SSL = true
+not a line
+1BAD=x
+`))
+	want := map[string]string{"EVENTPRINT_PRINTER": "CZ01", "EVENTPRINT_RELAY_TOKEN": "a b=c", "EVENTPRINT_ROTATE": "left", "NO_SSL": "true"}
+	if len(got) != len(want) {
+		t.Fatalf("%v", got)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s = %q, want %q", k, got[k], v)
 		}
 	}
 }

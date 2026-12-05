@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -275,7 +276,7 @@ func apply(ctx context.Context, sys system.System, p packager, c Config, prev St
 	}
 	st := State{
 		Source: system.Source{Package: c.Package, Repository: c.Repository, Branch: c.Branch, Revision: rev, Installed: time.Now().UTC()},
-		Name:   spec.Name, Args: spec.Args, Env: spec.Env,
+		Name:   spec.Name, Args: spec.Args, Env: spec.Env, Session: spec.Session,
 	}
 	return st, st.save()
 }
@@ -339,6 +340,24 @@ func cmdLaunch(args []string) error {
 	}
 	argv := slices.Concat(args, st.Args)
 	env := mergeEnv(os.Environ(), envList(st.Env))
+	if st.Name != "" {
+		if b, err := os.ReadFile(deviceEnv(st.Name)); err == nil {
+			env = mergeEnv(env, envList(parseEnvFile(b)))
+		}
+	}
+	// The commands of the session are children of this thread, which goes
+	// on as the program: when the program ends, the kernel ends them too,
+	// and a restart of the session does not leave one behind.
+	runtime.LockOSThread()
+	for _, c := range st.Session {
+		cmd := exec.Command("/bin/bash", "-c", c)
+		cmd.Env = env
+		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM}
+		if err := cmd.Start(); err != nil {
+			fmt.Printf("gift-kiosk-installer: session: %s: %v\n", c, err)
+		}
+	}
 	fmt.Printf("gift-kiosk-installer: starting %s\n", strings.Join(argv, " "))
 	// The session runs in a scope of logind, so the journal files what it
 	// writes under neither the unit nor the program; systemd-cat puts the

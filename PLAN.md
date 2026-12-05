@@ -6797,6 +6797,22 @@ Installationsskripte (Vorbild: `scripts/install.sh`, `update.sh` und
 - Ein Name, dessen `/etc/<name>` nicht vom Kiosk stammt, wird abgelehnt;
   `uninstall` loescht nur Dateien mit der Markierung des Kiosks.
 
+### eventprint als erste fremde App (Nachtrag 05.12.2026)
+
+Die Umstellung von eventprint brachte zwei Erweiterungen:
+
+- `/etc/default/<name>`: Was nur ein Geraet betrifft (Drucker, Tokens,
+  NAS-Kennwort), gehoert nicht ins Repository. Der Launcher liest die Datei
+  bei jedem Start (`KEY=value`, Kommentare, `export`, Anfuehrungszeichen)
+  und legt sie ueber das `env` der `install.yml`. Bestehende Boxen behalten
+  ihre Datei.
+- `session:` in `install.yml`: Befehle, die in der Kiosk-Sitzung neben dem
+  Programm laufen, als root mit dessen Umgebung, etwa eventprints
+  Anzeige-Schleife (Panel ins Querformat, Fernseher spiegeln). Der Launcher
+  startet sie mit `Pdeathsig` vom selben Thread, der danach per exec zum
+  Programm wird (`LockOSThread`); endet das Programm, beendet der Kernel
+  sie, und ein Neustart der Sitzung laesst keinen zurueck.
+
 ### Ein Weg (Konsolidierung)
 
 Es gab drei Wege, ein gift-Programm als Kiosk auf ein Geraet zu bringen und
