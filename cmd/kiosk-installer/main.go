@@ -32,6 +32,7 @@
 //	  tags: [kiosk]
 //	  ldflags: -s -w
 //	  env: {CGO_ENABLED: "1"}
+//	orientation: landscape      # an upright panel starts turned; Settings → Display turns it later
 //	args: [-lang, de]           # the arguments of the program
 //	env: {WERKBANK_DATA_DIR: /var/lib/werkbank}
 //	session:                    # beside the program in the kiosk's session, ending with it

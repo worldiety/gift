@@ -162,3 +162,19 @@ func atoi(s string) int {
 	}
 	return n
 }
+
+// startRotation is the rotation an installation that wants o starts the
+// panel, the first of screens, with; false if it is to stay as it is built.
+func startRotation(o Orientation, screens []screen) (Rotation, bool) {
+	if len(screens) == 0 || screens[0].w <= 0 || screens[0].h <= 0 {
+		return Rotate0, false
+	}
+	upright := screens[0].h > screens[0].w
+	switch {
+	case o == Landscape && upright:
+		return Rotate270, true
+	case o == Portrait && !upright:
+		return Rotate90, true
+	}
+	return Rotate0, false
+}

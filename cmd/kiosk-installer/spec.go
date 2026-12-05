@@ -33,6 +33,11 @@ type Spec struct {
 	// Args and Env are the arguments and the environment of the program.
 	Args []string          `yaml:"args"`
 	Env  map[string]string `yaml:"env"`
+	// Orientation is the shape the screen starts in, landscape or portrait:
+	// a panel built the other way, as the Touch Displays of the Raspberry Pi
+	// are built upright, is turned at the installation. Settings → Display
+	// turns it later. Empty leaves it as it is built.
+	Orientation string `yaml:"orientation"`
 	// Session are shell commands that run in the session of the kiosk
 	// beside the program, as root and with its environment: a loop that
 	// mirrors the panel onto a television, say. They start before the
@@ -145,6 +150,11 @@ func (s *Spec) check(pkg, root, dir string) error {
 			return fmt.Errorf("%s: build: env: %q is not the name of a variable", specFile, k)
 		}
 	}
+	switch s.Orientation {
+	case "", "landscape", "portrait":
+	default:
+		return fmt.Errorf("%s: orientation: %q is neither landscape nor portrait", specFile, s.Orientation)
+	}
 	for _, c := range s.Session {
 		if strings.TrimSpace(c) == "" {
 			return fmt.Errorf("%s: session: an empty command", specFile)
@@ -227,4 +237,15 @@ func parseEnvFile(b []byte) map[string]string {
 		env[k] = v
 	}
 	return env
+}
+
+// orientation is the Orientation of package kiosk/system.
+func (s *Spec) orientation() system.Orientation {
+	switch s.Orientation {
+	case "landscape":
+		return system.Landscape
+	case "portrait":
+		return system.Portrait
+	}
+	return system.AnyOrientation
 }

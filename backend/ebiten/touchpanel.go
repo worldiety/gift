@@ -3,6 +3,7 @@ package ebiten
 import (
 	"log/slog"
 	"os"
+	"sync/atomic"
 	"time"
 
 	eb "github.com/hajimehoshi/ebiten/v2"
@@ -284,10 +285,46 @@ func panelID(id int32) gift.PointerID { return gift.PointerID(1<<40 | int64(uint
 // the window. It is computed once per tick.
 type panelMap struct {
 	w, h, ox, oy, scale float64
+	// rot is the rotation of the screen the panel sits on; see
+	// [SetTouchscreenRotation].
+	rot int32
 }
 
 func (m panelMap) pos(b *inputBridge, x, y float64) geom.Point {
+	x, y = rotatePanel(x, y, m.rot)
 	return b.logical((x*m.w-m.ox)*m.scale, (y*m.h-m.oy)*m.scale)
+}
+
+// panelRotation is the rotation of [SetTouchscreenRotation].
+var panelRotation atomic.Int32
+
+// SetTouchscreenRotation tells the backend that the screen under the touch
+// panel is turned by degrees, 0, 90, 180 or 270, as the compositor turns it
+// (wlr-randr --transform): the panel reports where a finger is on the glass,
+// which does not turn with the picture. Package kiosk calls it when it
+// starts and when its settings turn the screen. It takes effect at the next
+// tick, from any goroutine.
+func SetTouchscreenRotation(degrees int) {
+	switch degrees {
+	case 0, 90, 180, 270:
+		panelRotation.Store(int32(degrees))
+	}
+}
+
+// rotatePanel turns normalised panel coordinates into those of the screen
+// turned by rot, as wlroots maps a touch screen onto a transformed output
+// (cursor.c, apply_output_transform), so that gift agrees with what the
+// compositor does with the same finger.
+func rotatePanel(x, y float64, rot int32) (float64, float64) {
+	switch rot {
+	case 90:
+		return 1 - y, x
+	case 180:
+		return 1 - x, 1 - y
+	case 270:
+		return y, 1 - x
+	}
+	return x, y
 }
 
 // pollPanel hands the panel's contacts to gift: presses and releases with
@@ -395,7 +432,7 @@ func ebitenScreen() panelMap {
 	if !eb.IsFullscreen() {
 		ox, oy = eb.WindowPosition()
 	}
-	return panelMap{w: float64(w), h: float64(h), ox: float64(ox), oy: float64(oy), scale: m.DeviceScaleFactor()}
+	return panelMap{w: float64(w), h: float64(h), ox: float64(ox), oy: float64(oy), scale: m.DeviceScaleFactor(), rot: panelRotation.Load()}
 }
 
 // notePeriod folds the distance of two samples of one finger into the

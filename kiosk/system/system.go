@@ -375,9 +375,27 @@ type Installation struct {
 	// shape and size. They are copied and replace those of an earlier
 	// installation.
 	Backgrounds []string
+	// Orientation is the shape the screen starts in: a panel of the other
+	// shape is turned at the installation, unless the settings turned it
+	// already. The settings can turn it later.
+	Orientation Orientation
 	// Boot is what the device starts into from now on.
 	Boot Boot
 }
+
+// Orientation is the shape a program wants its screen in.
+type Orientation uint8
+
+// The orientations of an [Installation].
+const (
+	// AnyOrientation leaves the screen as the panel is built.
+	AnyOrientation Orientation = iota
+	// Landscape turns a panel built upright, as the Touch Displays of the
+	// Raspberry Pi are, by 270 degrees.
+	Landscape
+	// Portrait turns a panel built wide by 90 degrees.
+	Portrait
+)
 
 // Rotation is the orientation of a screen, clockwise.
 type Rotation uint16

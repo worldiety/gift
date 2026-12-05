@@ -234,3 +234,41 @@ func TestASlowJitteryPanelIsDrawnWithoutJudder(t *testing.T) {
 		}
 	}
 }
+
+// A finger on a turned screen lands where the compositor puts it: the
+// mapping of wlroots, cursor.c apply_output_transform, for every rotation.
+func TestTheTouchPanelTurnsWithTheScreen(t *testing.T) {
+	type pt struct{ x, y float64 }
+	for _, c := range []struct {
+		rot  int32
+		in   pt
+		want pt
+	}{
+		{0, pt{0.25, 0.75}, pt{0.25, 0.75}},
+		{90, pt{0.25, 0.75}, pt{0.25, 0.25}},
+		{180, pt{0.25, 0.75}, pt{0.75, 0.25}},
+		{270, pt{0.25, 0.75}, pt{0.75, 0.75}},
+		// The corner of the panel at its origin.
+		{90, pt{0, 0}, pt{1, 0}},
+		{270, pt{0, 0}, pt{0, 1}},
+	} {
+		x, y := rotatePanel(c.in.x, c.in.y, c.rot)
+		if x != c.want.x || y != c.want.y {
+			t.Errorf("%d°: (%v, %v) -> (%v, %v), want %v", c.rot, c.in.x, c.in.y, x, y, c.want)
+		}
+	}
+	// Turned by 90 and then by 270 is not turned.
+	x, y := rotatePanel(0.3, 0.6, 90)
+	if x, y = rotatePanel(x, y, 270); math.Abs(x-0.3) > 1e-12 || math.Abs(y-0.6) > 1e-12 {
+		t.Errorf("90 then 270 gives (%v, %v)", x, y)
+	}
+	SetTouchscreenRotation(45)
+	if panelRotation.Load() != 0 {
+		t.Error("45° was taken")
+	}
+	SetTouchscreenRotation(270)
+	defer SetTouchscreenRotation(0)
+	if panelRotation.Load() != 270 {
+		t.Error("270° was not taken")
+	}
+}

@@ -219,7 +219,9 @@ if turbojpeg.Register() { // github.com/worldiety/gift/asset/turbojpeg
 finger and no time stamps. The backend therefore reads the panel directly from `/dev/input`, which the default user
 may as a member of the group `input`: every finger, so a pinch works, and every sample with its time, resampled to
 the frame so that a dragged list moves without judder on a panel that samples at 50 Hz. The emulated mouse is
-ignored while a finger is down. `backend.Config.Touchscreen` names the device or turns this `"off"`; see
+ignored while a finger is down. The panel reports where a finger is on the glass, which does not turn with the
+picture: the kiosk tells the backend the rotation of the screen when it starts and when **Settings → Display** turns
+it, and a program that turns the screen itself calls `backend.SetTouchscreenRotation` the same way. `backend.Config.Touchscreen` names the device or turns this `"off"`; see
 [Gestures](../gestures/#touch-screens-on-linux). gift still cannot tell a kiosk from a desktop by the input, which is
 why the on-screen keyboard has an explicit switch. The Touch Displays of the Raspberry Pi have no interrupt line and
 are polled, by default every 17 ms, which the kernel rounds to 20 to 28 ms: fewer reports than frames. The kiosk
@@ -410,6 +412,7 @@ build:
   tags: [kiosk]
   ldflags: -s -w
   env: {CGO_ENABLED: "1"}
+orientation: landscape      # an upright panel starts turned; Settings → Display turns it later
 args: [-lang, de]           # what the program is started with
 env: {WERKBANK_DATA_DIR: /var/lib/werkbank}
 session:                    # beside the program in the kiosk's session, ending with it

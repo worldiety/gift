@@ -169,6 +169,12 @@ func (s *linuxSystem) Install(ctx context.Context, in Installation) error {
 	if err := copyBackgrounds(in.Backgrounds, backgroundDir(in.Name)); err != nil {
 		return err
 	}
+	// The shape the program wants, until the settings turned the screen.
+	if conf["rotation"] == "" && output != "" {
+		if r, ok := startRotation(in.Orientation, connectedScreens("/sys/class/drm", output, Rotate0)); ok {
+			conf["rotation"] = fmt.Sprint(int(r))
+		}
+	}
 	rotation := rotationOf(conf["rotation"])
 	background := renderBackground(loadBackgrounds(backgroundDir(in.Name)), connectedScreens("/sys/class/drm", output, rotation))
 	files := map[string]string{

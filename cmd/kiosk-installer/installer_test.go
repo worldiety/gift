@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/worldiety/gift/kiosk/system"
 )
 
 func TestAnInstallYMLIsRead(t *testing.T) {
@@ -26,6 +28,7 @@ build:
 args: [-lang, de]
 env:
   WERKBANK_PRINTER: CZ01
+orientation: landscape
 session:
   - werkbank-displays
 background:
@@ -56,6 +59,9 @@ post_script:
 	want := []string{"/src/cmd/app/img/background-16x9.jpg", "/src/cmd/shared/background-9x16.jpg"}
 	if got := s.backgrounds("/src", "cmd/app"); !slices.Equal(got, want) {
 		t.Errorf("backgrounds %v, want %v", got, want)
+	}
+	if s.orientation() != system.Landscape {
+		t.Errorf("orientation %q", s.Orientation)
 	}
 	if !slices.Equal(s.Session, []string{"werkbank-displays"}) {
 		t.Errorf("session %q", s.Session)
@@ -96,6 +102,7 @@ func TestMistakesInAnInstallYMLAreFound(t *testing.T) {
 		{"background: [/etc/passwd]\n", "must be relative"},
 		{"background: [../../../etc/passwd]\n", "outside the repository"},
 		{"packages: [--force-yes]\n", "not a package"},
+		{"orientation: sideways\n", "neither landscape nor portrait"},
 		{"args: {a: b}\n", "cannot unmarshal"},
 	} {
 		s, err := parseSpec([]byte(c.yml))

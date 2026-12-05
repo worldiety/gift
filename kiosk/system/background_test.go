@@ -101,3 +101,27 @@ func TestTheBackgroundsAreReadWithTheirSizes(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+// An installation that wants landscape turns a panel built upright, and
+// leaves one alone that is wide already.
+func TestAnInstallationTurnsAPanelToTheShapeItWants(t *testing.T) {
+	upright := []screen{{"DSI-2", 1200, 1920}}
+	wide := []screen{{"HDMI-A-1", 1920, 1080}}
+	for _, c := range []struct {
+		o       Orientation
+		screens []screen
+		want    Rotation
+		turn    bool
+	}{
+		{Landscape, upright, Rotate270, true},
+		{Landscape, wide, Rotate0, false},
+		{Portrait, wide, Rotate90, true},
+		{Portrait, upright, Rotate0, false},
+		{AnyOrientation, upright, Rotate0, false},
+		{Landscape, nil, Rotate0, false},
+	} {
+		if r, ok := startRotation(c.o, c.screens); r != c.want || ok != c.turn {
+			t.Errorf("%d on %v: %d %v, want %d %v", c.o, c.screens, r, ok, c.want, c.turn)
+		}
+	}
+}

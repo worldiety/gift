@@ -68,6 +68,19 @@ func Run(cfg Config) error {
 		ebiten.SetCursorMode(ebiten.CursorModeHidden)
 		bc.DirectToScreen = true
 		bc.Density = density(disp)
+		// The touch panel reports where a finger is on the glass, which does
+		// not turn with the picture; the settings turn the screen. Once more
+		// a moment later, in case labwc's autostart turned it after this
+		// asked.
+		backend.SetTouchscreenRotation(int(disp.Rotation))
+		go func() {
+			time.Sleep(2 * time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			if d, err := k.sys.Display(ctx); err == nil {
+				backend.SetTouchscreenRotation(int(d.Rotation))
+			}
+		}()
 	}
 	// The keyboard starts in the language of the device; a program that
 	// offers its visitors a choice sets the hint with ui.SetKeyboardHint, and

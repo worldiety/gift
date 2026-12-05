@@ -285,6 +285,7 @@ func apply(ctx context.Context, sys system.System, p packager, c Config, prev St
 		Executable:  program,
 		Launcher:    []string{selfPath, "launch"},
 		Backgrounds: spec.backgrounds(srcDir, c.Directory),
+		Orientation: spec.orientation(),
 		Boot:        boot,
 	})
 	if err != nil {

@@ -13,6 +13,7 @@ import (
 	"github.com/worldiety/i18n/date"
 
 	"github.com/worldiety/gift"
+	backend "github.com/worldiety/gift/backend/ebiten"
 	"github.com/worldiety/gift/geom"
 	"github.com/worldiety/gift/icon/outline"
 	"github.com/worldiety/gift/kiosk/system"
@@ -419,7 +420,13 @@ func (k *Kiosk) displayPage(ctx *gift.Context, n *navigator, _ string) gift.View
 		kids = append(kids, section(k.tr(txtRotation), k.trv(txtScreenSize, i18n.String("output", d.Output), i18n.Int("w", d.Width), i18n.Int("h", d.Height))+k.diagonal(d),
 			ui.Row("").Accessory(ui.SegmentedControl(cur, labels, func(i int) {
 				r := system.Rotation(i * 90)
-				k.do(background(func(ctx context.Context) error { return k.sys.SetRotation(ctx, r) }), func(err error) {
+				k.do(background(func(ctx context.Context) error {
+					err := k.sys.SetRotation(ctx, r)
+					if err == nil && k.sys.Platform().Kind != system.SimulatedKind {
+						backend.SetTouchscreenRotation(int(r))
+					}
+					return err
+				}), func(err error) {
 					msg.Set(k.errText(err))
 					disp.reload()
 				})

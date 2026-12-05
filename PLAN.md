@@ -6813,6 +6813,27 @@ Die Umstellung von eventprint brachte zwei Erweiterungen:
   Programm wird (`LockOSThread`); endet das Programm, beendet der Kernel
   sie, und ein Neustart der Sitzung laesst keinen zurueck.
 
+### Drehung und Touch (Nachtrag 05.12.2026)
+
+eventprint drehte das hochkant gebaute Panel mit eigenem Skript
+(`wlr-randr --transform 270`), am Kiosk vorbei, und der Touch drehte nicht
+mit: gift liest das Panel direkt aus `/dev/input` und bildete seine
+Koordinaten ungedreht auf den Monitor ab.
+
+- Die Drehung gehoert dem Kiosk (Einstellungen -> Anzeige, `kiosk.conf`,
+  Autostart von labwc). `orientation: landscape|portrait` in `install.yml`
+  (`Installation.Orientation`) dreht ein Panel der anderen Form bei der
+  Installation, hochkant nach quer um 270 Grad, solange die Einstellungen
+  nichts gewaehlt haben. Die Hintergrundbilder folgen der Drehung.
+- `backend.SetTouchscreenRotation` dreht die Panel-Koordinaten wie wlroots
+  einen Touchscreen auf einen gedrehten Ausgang legt (cursor.c,
+  `apply_output_transform`). Der Kiosk ruft es beim Start, zwei Sekunden
+  spaeter noch einmal (Autostart von labwc) und nach jeder Drehung in den
+  Einstellungen. Auf dem Pi geprueft mit einem virtuellen Panel: Ein Zug
+  quer ueber das hochkant gebaute Panel zieht das Control Center herunter.
+- eventprint-displays dreht nicht mehr, es liest die Drehung fuer die
+  Spiegelung und erkennt ihre Aenderung.
+
 ### Ein Weg (Konsolidierung)
 
 Es gab drei Wege, ein gift-Programm als Kiosk auf ein Geraet zu bringen und
