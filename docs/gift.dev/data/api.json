@@ -1723,7 +1723,7 @@
       },
       "LayerStats": {
         "synopsis": "LayerStats are the counters of the layer cache.",
-        "decl": "type LayerStats struct {\n\tComposites             uint64\n\tHits, Draws            uint64\n\tReused                 uint64\n\tThrough                uint64\n\tAllocations, Evictions uint64\n\tResident               int\n}",
+        "decl": "type LayerStats struct {\n\tComposites             uint64\n\tHits, Draws            uint64\n\tReused                 uint64\n\tThrough                uint64\n\tAllocations, Evictions uint64\n\tStillHits, StillDraws  uint64\n\tResident               int\n}",
         "constructors": [],
         "methods": []
       },
@@ -1829,6 +1829,11 @@
             "name": "SetStaticBackdrops",
             "signature": "SetStaticBackdrops(on bool)",
             "synopsis": "SetStaticBackdrops turns static backdrops on, which is the default, or off."
+          },
+          {
+            "name": "SetStillPart",
+            "signature": "SetStillPart(on bool)",
+            "synopsis": "SetStillPart turns the keeping of the still part of a frame on, which is the default, or off: the switch that lets a measurement say what it saves."
           },
           {
             "name": "SetTarget",

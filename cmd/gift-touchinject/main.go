@@ -20,6 +20,9 @@
 //	tap:x,y                      one finger down and up
 //	doubletap:x,y                two taps 120 ms apart
 //	swipe:x0,y0,x1,y1,ms         one finger from one point to another
+//	move:x0,y0,x1,y1,ms          the same, and the finger stays down, so
+//	                             that a wait after it holds it still
+//	up                           lifts the finger of a move
 //	pinch:cx,cy,d0,d1,ms         two fingers on a horizontal line through
 //	                             (cx, cy), from d0 apart to d1 apart
 //	wait:ms                      nothing
@@ -231,13 +234,17 @@ func run(gestures []string) error {
 				d.frame(finger{slot: 0, up: true})
 				time.Sleep(120 * time.Millisecond)
 			}
-		case name == "swipe" && len(n) == 5:
+		case (name == "swipe" || name == "move") && len(n) == 5:
 			steps := max(1, int(time.Duration(n[4])*time.Millisecond/period))
 			for i := 0; i <= steps; i++ {
 				f := float64(i) / float64(steps)
 				d.frame(finger{slot: 0, x: lerp(n[0], n[2], f), y: lerp(n[1], n[3], f)})
 				time.Sleep(period)
 			}
+			if name == "swipe" {
+				d.frame(finger{slot: 0, up: true})
+			}
+		case name == "up" && len(n) == 0:
 			d.frame(finger{slot: 0, up: true})
 		case name == "pinch" && len(n) == 5:
 			steps := max(1, int(time.Duration(n[4])*time.Millisecond/period))

@@ -16,6 +16,7 @@ import (
 //	/etc/<name>/labwc/autostart               turns the screen as the settings say
 //	/etc/<name>/labwc/environment             the keyboard layout
 //	/etc/<name>/backgrounds/                  the pictures behind the program
+//	/etc/<name>/icons/                        a cursor theme without a cursor
 //	/etc/systemd/system/<name>-kiosk.service  the kiosk, in the place of the display manager
 //	/etc/udev/rules.d/70-gift-kiosk-touch.rules  a polled touch screen reports every 4 ms
 
@@ -138,9 +139,13 @@ func renderAutostart(output string, r Rotation, background string) string {
 }
 
 // renderEnvironment is the labwc environment of a kiosk: the keyboard
-// layout of the console, which a desktop would take from its own settings.
-func renderEnvironment(keyboard map[string]string) string {
+// layout of the console, which a desktop would take from its own settings,
+// and the hidden cursor theme in cursors; see cursor.go.
+func renderEnvironment(keyboard map[string]string, cursors string) string {
 	s := kioskMarker + "\n"
+	if cursors != "" {
+		s += "XCURSOR_PATH=" + cursors + "\nXCURSOR_THEME=" + hiddenTheme + "\n"
+	}
 	for _, k := range []string{"XKBMODEL", "XKBLAYOUT", "XKBVARIANT", "XKBOPTIONS"} {
 		if v := keyboard[k]; v != "" {
 			s += "XKB_DEFAULT_" + strings.TrimPrefix(k, "XKB") + "=" + v + "\n"

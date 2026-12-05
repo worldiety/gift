@@ -2,6 +2,7 @@ package system
 
 import (
 	"context"
+	"encoding/binary"
 	"math"
 	"net/netip"
 	"reflect"
@@ -153,7 +154,8 @@ func TestTheCompositorOfAKioskSendsTouchAsAMouseToThePanel(t *testing.T) {
 	if a := renderAutostart("DSI-1", Rotate270, ""); !strings.Contains(a, "wlr-randr --output DSI-1 --transform 270") {
 		t.Fatal(a)
 	}
-	if e := renderEnvironment(map[string]string{"XKBLAYOUT": "de", "XKBMODEL": "pc105"}); !strings.Contains(e, "XKB_DEFAULT_LAYOUT=de") {
+	if e := renderEnvironment(map[string]string{"XKBLAYOUT": "de", "XKBMODEL": "pc105"}, "/etc/werkbank/icons"); !strings.Contains(e, "XKB_DEFAULT_LAYOUT=de") ||
+		!strings.Contains(e, "XCURSOR_PATH=/etc/werkbank/icons\n") || !strings.Contains(e, "XCURSOR_THEME="+hiddenTheme+"\n") {
 		t.Fatal(e)
 	}
 }
@@ -229,5 +231,25 @@ func TestTheSimulationChangesWhatItReports(t *testing.T) {
 	}
 	if err := s.Join(ctx, "wlan0", Join{SSID: "Halle 2", Password: "kurz"}); err != ErrWrongPassword {
 		t.Errorf("a short password is %v", err)
+	}
+}
+
+// The cursor of a kiosk is one transparent pixel, in a file that the
+// Xcursor loader of wlroots reads: magic, header, one table entry pointing
+// at one image chunk of 1 by 1 at the nominal size 24.
+func TestAKioskHasNoCursor(t *testing.T) {
+	b := hiddenCursor()
+	u := func(i int) uint32 { return binary.LittleEndian.Uint32(b[4*i:]) }
+	if string(b[:4]) != "Xcur" || len(b) != 68 || u(3) != 1 || u(6) != 28 || u(7) != 36 || u(11) != 1 || u(12) != 1 || u(16) != 0 {
+		t.Fatalf("% x", b)
+	}
+	files := hiddenThemeFiles()
+	for _, n := range []string{"default", "left_ptr", "text", "pointer"} {
+		if _, ok := files[hiddenTheme+"/cursors/"+n]; !ok {
+			t.Errorf("no cursor %s", n)
+		}
+	}
+	if !strings.Contains(string(files[hiddenTheme+"/index.theme"]), "[Icon Theme]") {
+		t.Error("no index.theme")
 	}
 }

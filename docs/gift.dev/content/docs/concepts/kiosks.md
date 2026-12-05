@@ -231,6 +231,10 @@ installs a udev rule that polls every touch screen with a `poll` attribute every
 with the `giftmetrics` build tag and `GIFT_METRICS=1`; see [Diagnostics](../diagnostics/). If you pass a `Logger` in `backend.Config`,
 `backend.Run` logs on exit how many frames it drew and how many refreshes `DrawOnDemand` skipped. On an idle kiosk
 the skipped refreshes outnumber the drawn frames by far; if they do not, something keeps marking the tree.
+While something moves over a screen that otherwise stands still, an app shrinking into the dock or Control Center
+coming down, the renderer draws the part that stands still once into a texture and starts each frame with it; the
+report counts this as `still_hits` and `still_draws` among the layer counters. On a Raspberry Pi 5 with a
+1200 x 1920 panel it halved the GPU time of a frame while Control Center is pulled.
 
 ## Kiosk features
 
@@ -393,7 +397,10 @@ repository and the directory of the package when the path of the package does no
 4. installs the program as the kiosk: the binary goes to `/usr/local/bin/<name>`, and a systemd unit
    `<name>-kiosk.service` takes the place of the display manager. That unit runs the labwc compositor with the
    program as its only client, as root, on the first virtual terminal, so the program can watch, repair and
-   configure the system. Then the installer enables its own unit and restarts the device.
+   configure the system. The session hides the mouse cursor, which a touch screen has no use for and which would
+   otherwise stand where the last finger lifted: `/etc/<name>/icons` holds a cursor theme whose every cursor is one
+   transparent pixel, and the session's environment names it in `XCURSOR_PATH` and `XCURSOR_THEME`. Then the
+   installer enables its own unit and restarts the device.
 
 At every start the kiosk's session shows the background of `install.yml` at once, while
 `gift-kiosk-installer.service` fetches the branch. When it moved, the unit resets the checkout to it, installs the

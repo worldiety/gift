@@ -190,10 +190,13 @@ type Renderer struct {
 	through throughSpace
 
 	// The static backdrops of backdrop.go: the tracker of the plan, the
-	// decisions it made for this frame and the pictures it blurred.
+	// decisions it made for this frame and the pictures it blurred. liveAt
+	// is the index of the first pane a plan found to need a live backdrop,
+	// or -1; whoever reads it sets it to -1 before the plan.
 	backdrops    backdropTracker
 	statics      []staticPane
 	staticNext   int
+	liveAt       int
 	blurs        map[blurKey]*blurEntry
 	staticShader *eb.Shader
 	staticOpts   eb.DrawTrianglesShaderOptions
@@ -204,6 +207,9 @@ type Renderer struct {
 	noStatic     bool
 	// noOcclusion turns occlusion.go off.
 	noOcclusion bool
+	// stillPart and noStill are still.go.
+	stillPart stillPart
+	noStill   bool
 	// curOp is the index in the list of the operation being translated.
 	curOp                                    int
 	inThrough                                bool
@@ -715,15 +721,24 @@ func (r *Renderer) Submit(l *render.List) {
 	ops = ops[start:]
 	// Blurred backdrops and changed layers are drawn before the frame
 	// touches its target, and their batches go to their own images, not to
-	// it; see backdrop.go and layers.go.
+	// it; see backdrop.go and layers.go. So is the still part of the frame,
+	// which then stands behind the rest as one picture; see still.go. The
+	// backdrops are planned for the whole frame, as if it were drawn as it
+	// is, which is what keeps the still part invisible.
 	batches := r.frameBatches
 	r.backdrops.reset()
 	r.statics, r.staticNext = r.statics[:0], 0
+	r.liveAt = -1
 	live := r.planBackdrops(l, ops, start)
-	r.prepareLayers(l, ops, start, r.frameSize)
+	still := r.still(l, ops, start)
+	rest, off := ops[still:], start+still
+	r.prepareLayers(l, rest, off, r.frameSize)
 	r.frameBatches = batches
 	r.ensureScene(live)
-	r.drawOps(l, ops, start)
+	if still > 0 {
+		r.compositeStill()
+	}
+	r.drawOps(l, rest, off)
 }
 
 // ensureScene redirects the frame into an offscreen when the list contains a
@@ -838,6 +853,7 @@ func (r *Renderer) EndFrame() {
 		r.textures.Tick()
 	}
 	r.evictLayers()
+	r.evictStill()
 	r.evictBlurs()
 	if r.targets != nil {
 		if n := r.targets.Leased(); n != 0 {

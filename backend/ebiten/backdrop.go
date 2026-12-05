@@ -276,6 +276,9 @@ func (r *Renderer) planBackdrops(l *render.List, ops []render.Op, off int) (live
 				}
 			}
 			live = true
+			if r.liveAt < 0 {
+				r.liveAt = off + i
+			}
 			r.backdrops.drew(vis)
 		default:
 			r.backdrops.drew(r.opDevice(l, op))
@@ -402,7 +405,9 @@ func (r *Renderer) compositeStatic(s staticPane, vis, region geom.Rect,
 	if r.dst == nil {
 		return
 	}
-	r.staticOrigin[0], r.staticOrigin[1] = s.origin.X, s.origin.Y
+	// Relative to the region: glassstatic.kage samples by the position
+	// inside the pane, see there.
+	r.staticOrigin[0], r.staticOrigin[1] = s.origin.X-region.Min.X, s.origin.Y-region.Min.Y
 	r.staticOpts.Images[0] = s.img
 	r.dst.DrawTrianglesShader32(r.passVerts, r.passIdx, r.staticShader, &r.staticOpts)
 	r.staticOpts.Images[0] = nil

@@ -1366,6 +1366,8 @@ func rendererMetrics(s RendererStats, a AtlasStats, t TextureStats,
 		LayerHits:         s.Layers.Hits,
 		LayerDraws:        s.Layers.Draws,
 		LayerThrough:      s.Layers.Through,
+		StillHits:         s.Layers.StillHits,
+		StillDraws:        s.Layers.StillDraws,
 		Targets: metrics.TargetStats{
 			Leases: g.Leases, Reuses: g.Reuses,
 			Allocations: g.Allocations, Deallocations: g.Deallocations,

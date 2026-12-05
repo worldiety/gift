@@ -6910,11 +6910,57 @@ Die Werkbank (`cmd/example-kiosk`) ruckelte auf einem Pi 5 mit 10-Zoll-Panel
   Control Center ziehen 17,4 -> 14,6 ms, Zurueckfedern in Settings 9,7 ms.
   Beim Minimieren bleiben Glas (4,4 ms) und Bilder (2,5 ms) die groessten
   Posten. Naechster Hebel: Hintergrund und statisches Glas einmal zu einer
-  Textur zusammensetzen, solange sie sich nicht aendern.
+  Textur zusammensetzen, solange sie sich nicht aendern (erledigt, siehe
+  unten).
 - Was bleibt: Das DSI-Panel haengt am Pi 5 an einem eigenen DRM-Geraet;
   labwc setzt jeden Frame per GPU fuer das Panel um (beim Ziehen 53 bis 70 %
-  Last der Render-Queue). Ein Software-Cursor steht bis zur ersten
-  Beruehrung oben links.
+  Last der Render-Queue).
+
+### Der stillstehende Teil eines Frames (Nachtrag 05.12.2026)
+
+- backend/ebiten/still.go: Der Renderer vergleicht die Liste mit der des
+  Frames davor (ab dem Verdecker) und nimmt die von vorn gleichen Ops, in
+  ganzen Einheiten der obersten Ebene, als stillstehenden Teil. Steht er
+  zwei Frames gleich, beginnt er deckend und kostet mindestens zwei
+  Frameflaechen, wird er einmal in eine Textur in Framegroesse gezeichnet;
+  danach beginnt der Frame mit einem Quad. Er endet vor Video und vor dem
+  ersten Glas, das den Bildschirm live liest.
+- Die Textur ist nur ein Zeichen-Cache: Die Hintergruende des Glases plant
+  der Renderer fuer den ganzen Frame wie ohne sie. Ein erster Entwurf nahm
+  die Textur als Hintergrund des Glases dahinter; ein statisches Glas
+  verwischt dann das ganze Bild statt nur das Wallpaper, am Rand eines
+  Panes ein anderes Bild, und der Wechsel war zu sehen.
+- Zwei Stufen: eine Textur wird benutzt, solange sie den Anfang des Frames
+  zeigt, auch wenn mehr stillsteht. Ein laengerer Teil wird erst nach acht
+  gleichen Frames gezeichnet, ueber die vorhandene Textur (ein Quad und nur
+  die Ops dazu), und die kuerzere bleibt. Haelt der Finger das Control
+  Center an, kommt es mit in die zweite Stufe; zieht er weiter, ist der
+  Home-Screen allein sofort wieder da, ohne Frame ohne Textur.
+- Flackern: glassstatic.kage las den Hintergrund ueber `dstPos`. Auf dem
+  Framebuffer des OpenGL-Backends (DirectToScreen, der Kiosk auf dem Pi)
+  laeuft `dstPos` von unten nach oben; jedes statische Glas zeigte sein
+  Bild auf dem Kopf, in der Textur aber richtig, und jeder Wechsel
+  flackerte. Der Shader nimmt jetzt die Position im Pane aus den
+  Quellkoordinaten, wie glass.kage; die Uniform `BackOrigin` ist relativ zur
+  Region. Bisher stand das Glas auf dem Pi also immer kopf, unter Metal nie.
+- Geprueft per grim auf dem Pi: Home-Screen, Control Center halb gezogen und
+  gehalten, Control Center offen, je mit und ohne stillstehenden Teil
+  pixelgleich bis auf die Uhrzeiten.
+- GPU pro Job (`gpu_stats`), ohne -> mit: App minimieren 8,6 -> 6,0 ms,
+  Control Center ziehen 9,0 -> 5,1 ms (69 -> 45 % Last, p99 des
+  Frame-Abstands 33,3 -> 17,7 ms), Control Center mit Pausen unter dem
+  Finger 9,1 -> 4,8 ms (74 -> 45 %, p99 33,4 -> 17,6 ms, 7 Texturen in
+  328 Frames). `RendererStats.Layers.StillHits` und `StillDraws`, im Report
+  `still_hits` und `still_draws`; `Renderer.SetStillPart(false)` schaltet
+  ihn fuer eine Messung ab.
+- `gift-touchinject` kennt `move` (wie `swipe`, der Finger bleibt unten)
+  und `up`, fuer Gesten mit Pausen.
+- Cursor: Der Kiosk versteckt den Mauszeiger von labwc. kiosk/system legt
+  unter `/etc/<name>/icons` ein Cursor-Thema ab, dessen Zeiger alle ein
+  durchsichtiges Pixel sind (Xcursor, 68 Byte je Datei), und setzt
+  `XCURSOR_PATH` und `XCURSOR_THEME` in der Umgebung der Sitzung. Vorher
+  stand bis zur ersten Beruehrung ein Pfeil oben links und danach an der
+  letzten Stelle.
 
 ### Offen
 

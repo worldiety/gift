@@ -257,17 +257,20 @@ type layerCounters struct {
 	Hits       uint64 `json:"hits"`
 	Draws      uint64 `json:"draws"`
 	Through    uint64 `json:"through"`
+	StillHits  uint64 `json:"still_hits"`
+	StillDraws uint64 `json:"still_draws"`
 }
 
 // layersOf returns the layer block of a report, or nil when there was no
 // layer.
 func layersOf(rs RendererStats) *layerCounters {
-	if rs.LayerComposites == 0 && rs.LayerThrough == 0 {
+	if rs.LayerComposites == 0 && rs.LayerThrough == 0 && rs.StillHits == 0 && rs.StillDraws == 0 {
 		return nil
 	}
 	return &layerCounters{
 		Composites: rs.LayerComposites, Hits: rs.LayerHits,
 		Draws: rs.LayerDraws, Through: rs.LayerThrough,
+		StillHits: rs.StillHits, StillDraws: rs.StillDraws,
 	}
 }
 

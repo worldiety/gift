@@ -228,9 +228,9 @@ A report, shortened and spread over several lines, with illustrative values:
 ```
 
 Besides the frame timings, the report has blocks for `gift` (a subset of the `Diagnostics` counters: paints,
-builds, layouts, painted nodes and operations, live nodes and scopes, overflow), `renderer` (draw
-calls, skipped operations, glyph atlas, textures, render targets, glass and layer caches), `shaper` (the text
-shaping cache), `asset` (the image pipeline, see below) and `mem` (Go heap statistics).
+builds, layouts, painted nodes and operations, live nodes and scopes, overflow), `renderer` (draw calls, skipped
+operations, glyph atlas, textures, render targets, glass, the layer cache and the still part of the frame), `shaper`
+(the text shaping cache), `asset` (the image pipeline, see below) and `mem` (Go heap statistics).
 
 ### Frame timing
 

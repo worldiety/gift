@@ -237,6 +237,10 @@ type RendererStats struct {
 	// page transition LayerDraws stays at two while LayerHits grows by two
 	// per frame; see gift.Element.Layer.
 	LayerComposites, LayerHits, LayerDraws, LayerThrough uint64
+	// StillHits is the number of frames that began with the texture of
+	// their still part, the part of the list equal to the frame before,
+	// and StillDraws how often that texture was drawn.
+	StillHits, StillDraws uint64
 	// Targets are the intermediate render target counters.
 	Targets TargetStats
 	// Ops is the number of operations that produced geometry.

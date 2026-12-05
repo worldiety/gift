@@ -7,10 +7,20 @@ package main
 // It is glass.kage with one difference: the backdrop is not a copy of the
 // region under the pane but a picture that lies under it and was blurred
 // once, see backdrop.go. Source 0 is that blurred picture, at device
-// resolution, and BackOrigin is where its top left texel lands in the
-// destination. Everything else – the vertex layout, the packed style, the
-// edge factor, the rim, the streak and the grain – is glass.kage's, and so
-// are the reasons, which are not repeated here.
+// resolution, and BackOrigin is where its top left texel lands, relative to
+// the top left of the pane's region. Everything else – the vertex layout,
+// the packed style, the edge factor, the rim, the streak and the grain – is
+// glass.kage's, and so are the reasons, which are not repeated here.
+//
+// # Not by dstPos
+//
+// The picture is sampled by the position inside the pane, which the source
+// coordinates of the vertices carry, and not by dstPos. On the framebuffer
+// of the OpenGL backend, where a frame drawn straight to the screen lands
+// (Config.DirectToScreen, the kiosk on a Raspberry Pi), dstPos runs bottom
+// up: every pane showed the picture behind it upside down, and a pane drawn
+// into a texture, the still part of a frame (still.go), the right way up, so
+// the two flickered against each other. videodirect.kage met the same.
 //
 // # The one uniform
 //
@@ -18,8 +28,8 @@ package main
 // is written into a slice that the options hold for the renderer's lifetime,
 // so a draw mutates two floats and allocates nothing.
 
-// BackOrigin is the destination pixel the blurred picture's texel (0, 0)
-// covers.
+// BackOrigin is where the blurred picture's texel (0, 0) lies, relative to
+// the top left of the pane's region.
 var BackOrigin vec2
 
 func sdRoundBox(p vec2, b vec2, r float) float {
@@ -64,7 +74,7 @@ func Fragment(dstPos vec4, src0Pos vec2, color vec4, custom vec4) vec4 {
 	grain := gq / 255.0
 
 	// The position inside the pane arrives in the source coordinates, as in
-	// glass.kage; the picture is sampled by destination position instead.
+	// glass.kage, and the picture is sampled by it; see "Not by dstPos".
 	local := src0Pos - origin
 	p := local - half
 	d := sdRoundBox(p, half, radius)
@@ -82,8 +92,7 @@ func Fragment(dstPos vec4, src0Pos vec2, color vec4, custom vec4) vec4 {
 		// picture, without the normal of the rim and its square root. On a
 		// Raspberry Pi 5 with a 10 inch panel the panes of a home screen
 		// cover most of it, every frame; the result is the same pixel.
-		pos := dstPos.xy - imageDstOrigin()
-		uv := clamp(pos-BackOrigin, vec2(0.5), imageSrc0Size()-vec2(0.5))
+		uv := clamp(local-BackOrigin, vec2(0.5), imageSrc0Size()-vec2(0.5))
 		out = color + imageSrc0UnsafeAt(uv+origin)*(1.0-color.a)
 	} else {
 		e := clamp(1.0+d/band, 0.0, 1.0)
@@ -94,8 +103,7 @@ func Fragment(dstPos vec4, src0Pos vec2, color vec4, custom vec4) vec4 {
 		// a pane shows what is under it and not its neighbourhood.
 		size := half * 2.0
 		shifted := clamp(local+n*(refraction*e), vec2(0.5), size-vec2(0.5))
-		pos := dstPos.xy - imageDstOrigin() + (shifted - local)
-		uv := clamp(pos-BackOrigin, vec2(0.5), imageSrc0Size()-vec2(0.5))
+		uv := clamp(shifted-BackOrigin, vec2(0.5), imageSrc0Size()-vec2(0.5))
 		back := imageSrc0UnsafeAt(uv + origin)
 
 		out = color + back*(1.0-color.a)

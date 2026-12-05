@@ -181,11 +181,16 @@ func (s *linuxSystem) Install(ctx context.Context, in Installation) error {
 		dir + "/kiosk.conf":        renderKeyFile(conf),
 		dir + "/labwc/rc.xml":      renderRCXML(output),
 		dir + "/labwc/autostart":   renderAutostart(output, rotation, background),
-		dir + "/labwc/environment": renderEnvironment(keyboard),
+		dir + "/labwc/environment": renderEnvironment(keyboard, cursorDir(in.Name)),
 		unitPath(in.Name):          renderUnit(in.Name, in.Launcher, in.Args),
 	}
 	for p, content := range files {
 		if err := writeAtomic(p, []byte(content), 0o644); err != nil {
+			return err
+		}
+	}
+	for rel, b := range hiddenThemeFiles() {
+		if err := writeAtomic(filepath.Join(cursorDir(in.Name), rel), b, 0o644); err != nil {
 			return err
 		}
 	}

@@ -491,6 +491,10 @@ type LayerStats struct {
 	Through uint64
 	// Allocations and Evictions count the textures.
 	Allocations, Evictions uint64
+	// StillHits is the number of frames that began with the texture of
+	// their still part, and StillDraws how often it was drawn; see
+	// still.go.
+	StillHits, StillDraws uint64
 	// Resident is the number of layers holding a texture now.
 	Resident int
 }
@@ -506,5 +510,7 @@ func (r *Renderer) LayerStats() LayerStats {
 		Allocations: r.layerAllocs,
 		Evictions:   r.layerEvictions,
 		Resident:    len(r.layers),
+		StillHits:   r.stillPart.hits,
+		StillDraws:  r.stillPart.draws,
 	}
 }
