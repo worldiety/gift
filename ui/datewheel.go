@@ -24,7 +24,8 @@ const (
 	YearMonthDay
 )
 
-// EnglishMonths are the default names of the month wheel.
+// EnglishMonths are the English names of the months, for
+// [DateWheelView.MonthNames] and [CalendarView.MonthNames].
 var EnglishMonths = [12]string{
 	"January", "February", "March", "April", "May", "June",
 	"July", "August", "September", "October", "November", "December",
@@ -59,7 +60,7 @@ type DateWheelView struct {
 //
 // An empty value shows today without choosing it.
 func DateWheel() DateWheelView {
-	return DateWheelView{min: DateOf(1900, time.January, 1), max: DateOf(2100, time.December, 31), months: EnglishMonths}
+	return DateWheelView{min: DateOf(1900, time.January, 1), max: DateOf(2100, time.December, 31)}
 }
 
 // Value sets the date shown.
@@ -82,8 +83,9 @@ func (v DateWheelView) Range(min, max Date) DateWheelView {
 // Order sets the order of the wheels; see [DateOrder].
 func (v DateWheelView) Order(o DateOrder) DateWheelView { v.order = o; return v }
 
-// MonthNames sets the names of the month wheel, January first; see
-// [GermanMonths].
+// MonthNames sets the names of the month wheel, January first. The default
+// is the names in the language of the device, as [EnglishMonths] and
+// [GermanMonths] have them.
 func (v DateWheelView) MonthNames(names [12]string) DateWheelView { v.months = names; return v }
 
 // Background sets the colour behind the wheels; see
@@ -140,6 +142,7 @@ func minInt(a, b int) int {
 
 // Build implements gift.View.
 func (v DateWheelView) Build(*gift.BuildContext) gift.Element {
+	v.months = localMonths(v.months)
 	d := v.value
 	if !v.bind.IsZero() {
 		d = v.bind.Get()
@@ -159,13 +162,13 @@ func (v DateWheelView) Build(*gift.BuildContext) gift.Element {
 	}
 	years := v.max.Year() - v.min.Year() + 1
 	dayCol := Wheel(monthLength(y, m), func(i int) string { return strconv.Itoa(i + 1) }).
-		Selected(day - 1).Cyclic(true).Width(64).Key("day").Label("Day").
+		Selected(day - 1).Cyclic(true).Width(64).Key("day").Label(tr(txtDay)).
 		OnChange(func(i int) { set(y, m, i+1) })
 	monthCol := Wheel(12, func(i int) string { return v.months[i] }).
-		Selected(int(m) - 1).Cyclic(true).Width(150).Key("month").Label("Month").
+		Selected(int(m) - 1).Cyclic(true).Width(150).Key("month").Label(tr(txtMonth)).
 		OnChange(func(i int) { set(y, time.Month(i+1), day) })
 	yearCol := Wheel(years, func(i int) string { return strconv.Itoa(v.min.Year() + i) }).
-		Selected(y - v.min.Year()).Width(88).Key("year").Label("Year").
+		Selected(y - v.min.Year()).Width(88).Key("year").Label(tr(txtYear)).
 		OnChange(func(i int) { set(v.min.Year()+i, m, day) })
 	cols := []WheelColumn{dayCol, monthCol, yearCol}
 	switch v.order {
@@ -260,10 +263,10 @@ func (v TimeWheelView) Build(*gift.BuildContext) gift.Element {
 		return strconv.Itoa(i)
 	}
 	step := v.interval
-	hourCol := Wheel(24, two).Selected(h).Cyclic(true).Width(80).Key("hour").Label("Hour").
+	hourCol := Wheel(24, two).Selected(h).Cyclic(true).Width(80).Key("hour").Label(tr(txtHour)).
 		OnChange(func(i int) { set(i, m) })
 	minuteCol := Wheel(60/step, func(i int) string { return two(i * step) }).
-		Selected(m / step).Cyclic(true).Width(80).Key("minute").Label("Minute").
+		Selected(m / step).Cyclic(true).Width(80).Key("minute").Label(tr(txtMinute)).
 		OnChange(func(i int) { set(h, i*step) })
 	p := WheelPicker(hourCol, minuteCol).Label(v.label)
 	if v.hasBg {

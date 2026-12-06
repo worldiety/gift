@@ -10,6 +10,7 @@ import (
 	"github.com/worldiety/gift/render"
 	"github.com/worldiety/gift/ui/gesture"
 	"github.com/worldiety/gift/ui/motion"
+	"github.com/worldiety/i18n"
 )
 
 var (
@@ -36,8 +37,8 @@ const (
 // calSpring settles the months after a swipe or a button.
 var calSpring = motion.Spring{Response: 380 * time.Millisecond, Damping: 1}
 
-// EnglishWeekdays are the default names of the weekday row, Sunday first as
-// [time.Weekday] counts.
+// EnglishWeekdays are the English names of the weekday row, Sunday first as
+// [time.Weekday] counts, for [CalendarView.WeekdayNames].
 var EnglishWeekdays = [7]string{"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"}
 
 // GermanWeekdays are the German names, for [CalendarView.WeekdayNames].
@@ -77,7 +78,7 @@ type CalendarView struct {
 func Calendar() CalendarView {
 	return CalendarView{
 		min: DateOf(1900, time.January, 1), max: DateOf(2100, time.December, 31),
-		first: time.Monday, months: EnglishMonths, weekdays: EnglishWeekdays,
+		first: time.Monday,
 	}
 }
 
@@ -103,11 +104,13 @@ func (v CalendarView) Range(min, max Date) CalendarView {
 // ISO 8601 and most of Europe have it.
 func (v CalendarView) FirstWeekday(d time.Weekday) CalendarView { v.first = d; return v }
 
-// MonthNames sets the names in the header, January first.
+// MonthNames sets the names in the header, January first. The default is
+// the names in the language of the device; see [SetLanguage].
 func (v CalendarView) MonthNames(names [12]string) CalendarView { v.months = names; return v }
 
-// WeekdayNames sets the names of the weekday row, Sunday first; see
-// [GermanWeekdays].
+// WeekdayNames sets the names of the weekday row, Sunday first. The default
+// is the names in the language of the device, as [EnglishWeekdays] and
+// [GermanWeekdays] have them.
 func (v CalendarView) WeekdayNames(names [7]string) CalendarView { v.weekdays = names; return v }
 
 // Marked puts a dot under every day for which fn reports true: the days with
@@ -138,6 +141,7 @@ func (CalendarView) ViewType() gift.TypeID { return calendarType }
 
 // Build implements gift.View.
 func (v CalendarView) Build(*gift.BuildContext) gift.Element {
+	v.months, v.weekdays = localMonths(v.months), localWeekdays(v.weekdays)
 	return gift.Element{Key: v.key, Layouter: anchorLayout{}, Children: []gift.View{gift.Component("ui.calendar", v.body)}, Flex: v.flex}
 }
 
@@ -228,7 +232,7 @@ func (c calendarCore) Build(*gift.BuildContext) gift.Element {
 		titleColour = accent
 	}
 	kids := []gift.View{
-		Text(c.v.months[c.shown.month-1] + " " + strconv.Itoa(c.shown.year)).FontSize(calTitle).Foreground(titleColour).MaxLines(1).Key("calendar-title"),
+		Text(trv(txtMonthYear, i18n.String("month", c.v.months[c.shown.month-1]), i18n.Int("year", c.shown.year))).FontSize(calTitle).Foreground(titleColour).MaxLines(1).Key("calendar-title"),
 		calArrow{dir: -1, enabled: !c.wheels && c.lo.less(c.shown), core: c},
 		calArrow{dir: 1, enabled: !c.wheels && c.shown.less(c.hi), core: c},
 	}
@@ -658,9 +662,9 @@ type calArrow struct {
 func (calArrow) ViewType() gift.TypeID { return calendarArrowType }
 
 func (a calArrow) Build(*gift.BuildContext) gift.Element {
-	key, label := "calendar-next", "Next month"
+	key, label := "calendar-next", tr(txtNextMonth)
 	if a.dir < 0 {
-		key, label = "calendar-previous", "Previous month"
+		key, label = "calendar-previous", tr(txtPreviousMonth)
 	}
 	n := &calArrowNode{a: a, colour: ResolveColor(ColorAccent), off: ResolveColor(ColorSecondaryLabel)}
 	return gift.Element{Key: key, Label: label, Layouter: n, Painter: n, Interactor: n, Disabled: !a.enabled}

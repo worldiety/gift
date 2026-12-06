@@ -28,7 +28,7 @@ func (v volumeBar) ViewType() gift.TypeID { return volumeType }
 
 func (v volumeBar) Build(*gift.BuildContext) gift.Element {
 	n := &volumeNode{v: v}
-	return gift.Element{Key: "volume", Label: "Volume", Layouter: n, Painter: n, Interactor: n, Focusable: true}
+	return gift.Element{Key: "volume", Label: tr(txtVolume), Layouter: n, Painter: n, Interactor: n, Focusable: true}
 }
 
 type volumeNode struct{ v volumeBar }

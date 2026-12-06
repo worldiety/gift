@@ -676,7 +676,7 @@ func (v KeyboardView) Build(bc *gift.BuildContext) gift.Element {
 		Flex:     v.flex,
 		Layouter: n,
 		Painter:  n,
-		Label:    "on-screen keyboard",
+		Label:    tr(txtKeyboard),
 		// An interactor, and deliberately not a focusable one. A key that
 		// took the focus would take it away from the field it is typing into,
 		// which is the classic defect of every on-screen keyboard: the first

@@ -1,13 +1,15 @@
 package filepicker
 
 import (
-	"errors"
 	"io/fs"
 	"path"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/worldiety/gift/ui"
+	"github.com/worldiety/i18n"
 )
 
 // Mode is what the picker picks.
@@ -190,12 +192,19 @@ func crumbs(dir, rootLabel string) []crumb {
 
 // Errors of a name typed in Save mode.
 var (
-	errNameEmpty    = errors.New("a name is needed")
-	errNameSlash    = errors.New("a name cannot contain /")
-	errNameDots     = errors.New(`"." and ".." are not names`)
-	errNameInvalid  = errors.New("that is not a valid name")
-	errNameIsFolder = errors.New("a folder of that name exists")
+	errNameEmpty    error = &nameError{txtNameEmpty}
+	errNameSlash    error = &nameError{txtNameSlash}
+	errNameDots     error = &nameError{txtNameDots}
+	errNameInvalid  error = &nameError{txtNameInvalid}
+	errNameIsFolder error = &nameError{txtNameIsFolder}
 )
+
+// nameError is what is wrong with a name typed in Save mode. Its message is
+// shown under the name field, so it is in the language of the device at the
+// time it is asked for.
+type nameError struct{ msg i18n.StrHnd }
+
+func (e *nameError) Error() string { return tr(e.msg) }
 
 // validateName checks a name typed in Save mode, for a file in dir.
 func validateName(dir, name string) error {
@@ -217,36 +226,36 @@ func validateName(dir, name string) error {
 func describe(e entry) string {
 	switch {
 	case e.broken:
-		return "cannot be read"
+		return tr(txtUnreadable)
 	case e.dir:
 		return ""
 	}
 	s := formatSize(e.size)
 	if !e.modTime.IsZero() {
-		s += ", " + e.modTime.Format("2 Jan 2006")
+		s += ", " + formatDate(e.modTime)
 	}
 	return s
 }
 
 // formatSize writes n bytes in decimal units, as file managers do: 512 bytes,
-// 4 KB, 2.4 MB.
+// 4 KB, 2.4 MB, in the language of the device: 2,4 MB in German.
 func formatSize(n int64) string {
 	if n < 1000 {
-		if n == 1 {
-			return "1 byte"
-		}
-		return strconv.FormatInt(n, 10) + " bytes"
+		return txtBytes.Get(ui.Texts(), float64(n), i18n.String("n", strconv.FormatInt(n, 10)))
 	}
-	units := []string{"KB", "MB", "GB", "TB", "PB"}
 	v := float64(n)
 	u := -1
-	for v >= 1000 && u < len(units)-1 {
+	for v >= 1000 && u < len(txtUnits)-1 {
 		v /= 1000
 		u++
 	}
-	prec := 1
-	if v >= 10 {
-		prec = 0
+	// One decimal below 10, which is the only place a decimal separator
+	// appears; from 10 on the number is whole and written without one, and
+	// without a separator of thousands, which only a size beyond 999 PB
+	// would need.
+	num := strconv.FormatFloat(v, 'f', 0, 64)
+	if v < 10 {
+		num = i18n.FormatFloat(ui.Texts().Tag(), v, 1, "")
 	}
-	return strconv.FormatFloat(v, 'f', prec, 64) + " " + units[u]
+	return trv(txtUnits[u], i18n.String("n", num))
 }

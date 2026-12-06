@@ -28,6 +28,8 @@ import (
 	"github.com/worldiety/gift/geo"
 	"github.com/worldiety/gift/weather"
 	"github.com/worldiety/gift/weather/grib2"
+	"github.com/worldiety/i18n"
+	"golang.org/x/text/language"
 )
 
 // DefaultBase is the ICON-D2 directory of the open data server.
@@ -79,7 +81,8 @@ func (p *icon) Info() weather.ProviderInfo {
 			weather.CloudLow, weather.CloudMid, weather.CloudHigh, weather.PrecipRate,
 			weather.Wind10m, weather.WindAloft, weather.Temp2m,
 		},
-		Attribution: "Datenbasis: Deutscher Wetterdienst",
+		Attribution:      txtAttribution.Get(i18n.Default.MustMatchBundle(language.English)),
+		LocalAttribution: txtAttribution.Get,
 	}
 }
 

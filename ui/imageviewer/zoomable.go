@@ -114,7 +114,7 @@ func (v ZoomableView) Build(*gift.BuildContext) gift.Element {
 	}
 	label := v.label
 	if label == "" {
-		label = "Picture"
+		label = tr(txtPicture)
 	}
 	return gift.Element{
 		Key:        v.key,

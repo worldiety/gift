@@ -6,6 +6,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/worldiety/gift/ui"
+	"github.com/worldiety/i18n"
 )
 
 // tick is a value on an axis and its label.
@@ -67,7 +70,8 @@ func niceDomain(lo, hi float64, count int) (float64, float64) {
 
 // numberFormat returns a format with as many decimals as step needs, and
 // thousands as k and millions as M from ten thousand on, as a compact axis
-// label wants them.
+// label wants them, with the decimal separator of the language of the
+// device.
 func numberFormat(step float64) func(float64) string {
 	decimals := 0
 	if step > 0 && step < 1 {
@@ -90,10 +94,10 @@ func formatNumber(v float64, decimals int, step float64) string {
 			if q := step / s.div; q < 1 {
 				d = int(math.Ceil(-math.Log10(q) - 1e-9))
 			}
-			return trimZeros(strconv.FormatFloat(v/s.div, 'f', d, 64)) + s.suffix
+			return localNumber(trimZeros(strconv.FormatFloat(v/s.div, 'f', d, 64))) + s.suffix
 		}
 	}
-	return strconv.FormatFloat(v, 'f', decimals, 64)
+	return localNumber(strconv.FormatFloat(v, 'f', decimals, 64))
 }
 
 func trimZeros(s string) string {
@@ -105,7 +109,8 @@ func trimZeros(s string) string {
 }
 
 // valueFormat is the format of a single value, as the inspection shows it:
-// four significant digits, more when they are whole.
+// four significant digits, more when they are whole, with the decimal
+// separator of the language of the device.
 func valueFormat(v float64) string {
 	if Missing(v) {
 		return "–"
@@ -115,10 +120,10 @@ func valueFormat(v float64) string {
 	case a == 0:
 		return "0"
 	case a >= 1e6 || a < 1e-3:
-		return strconv.FormatFloat(v, 'g', 4, 64)
+		return localNumber(strconv.FormatFloat(v, 'g', 4, 64))
 	}
 	d := max(0, 3-int(math.Floor(math.Log10(a))))
-	return trimZeros(strconv.FormatFloat(v, 'f', d, 64))
+	return localNumber(trimZeros(strconv.FormatFloat(v, 'f', d, 64)))
 }
 
 // timeStep is a step of a time axis: a duration below a day, or a number of
@@ -227,7 +232,7 @@ func timeTicks(lo, hi float64, px, spacing float32, loc *time.Location, format f
 		// they are of; the first one says it.
 		if format == nil && len(ts) > 0 && !slices.ContainsFunc(ts, func(t tick) bool { return isMidnight(Time(t.v).In(loc)) }) {
 			t := Time(ts[0].v).In(loc)
-			ts[0].label = t.Format("2 Jan") + ", " + ts[0].label
+			ts[0].label = txtDayMonthTime.Get(ui.Texts(), dateAttrs(t, i18n.String("time", ts[0].label))...)
 		}
 	}
 	return ts
@@ -250,18 +255,18 @@ func timeLabel(t time.Time, s timeStep) string {
 		if t.Month() == time.January {
 			return t.Format("2006")
 		}
-		return t.Format("Jan")
+		return ui.MonthName(t.Month(), true)
 	case s.days > 0:
 		if newYear {
 			return t.Format("2006")
 		}
-		return t.Format("2 Jan")
+		return dayMonth(t)
 	case s.d < time.Second:
 		return t.Format("15:04:05.000")
 	case s.d < time.Minute:
 		return t.Format("15:04:05")
 	case midnight:
-		return t.Format("2 Jan")
+		return dayMonth(t)
 	}
 	return t.Format("15:04")
 }
@@ -270,13 +275,32 @@ func timeLabel(t time.Time, s timeStep) string {
 // date, and the time as far as it is not zero, unless the chart spans
 // months.
 func timeValue(t time.Time, span float64) string {
+	clock := ""
 	switch {
 	case t.Nanosecond() != 0:
-		return t.Format("2 Jan 2006, 15:04:05.000")
+		clock = t.Format("15:04:05.000")
 	case t.Second() != 0:
-		return t.Format("2 Jan 2006, 15:04:05")
+		clock = t.Format("15:04:05")
 	case !isMidnight(t) || span < 2*86400:
-		return t.Format("2 Jan 2006, 15:04")
+		clock = t.Format("15:04")
+	default:
+		return txtDate.Get(ui.Texts(), dateAttrs(t)...)
 	}
-	return t.Format("2 Jan 2006")
+	return txtDateTime.Get(ui.Texts(), dateAttrs(t, i18n.String("time", clock))...)
+}
+
+// dayMonth is the day and the month of t, "2 Jan" in English and "2. Jan."
+// in German, in the language of the device.
+func dayMonth(t time.Time) string {
+	return txtDayMonth.Get(ui.Texts(), dateAttrs(t)...)
+}
+
+// dateAttrs are the day, the short name of the month and the year of t, as
+// the templates of dates take them, and more.
+func dateAttrs(t time.Time, more ...i18n.Attr) []i18n.Attr {
+	return append([]i18n.Attr{
+		i18n.Int("day", t.Day()),
+		i18n.String("month", ui.MonthName(t.Month(), true)),
+		i18n.Int("year", t.Year()),
+	}, more...)
 }

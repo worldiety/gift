@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/worldiety/gift/geo"
+	"github.com/worldiety/i18n"
 )
 
 // Variable is a normalised quantity.
@@ -212,8 +213,23 @@ type ProviderInfo struct {
 	Step, Horizon, Cycle time.Duration
 	// Variables is what the provider delivers.
 	Variables []Variable
-	// Attribution is the notice the provider's licence asks for.
+	// Attribution is the notice the provider's licence asks for, in
+	// English where the provider has it in more than one language.
 	Attribution string
+	// LocalAttribution, if set, returns the notice in the language of a
+	// bundle of package i18n; a map shows it in the language of the device.
+	// See [ProviderInfo.AttributionIn].
+	LocalAttribution func(i18n.Bundler) string
+}
+
+// AttributionIn returns the notice the provider's licence asks for in the
+// language of b, or Attribution where the provider has it in one language
+// only.
+func (i ProviderInfo) AttributionIn(b i18n.Bundler) string {
+	if i.LocalAttribution != nil {
+		return i.LocalAttribution(b)
+	}
+	return i.Attribution
 }
 
 // Provider delivers the fields of a weather model. It is the weather seam of

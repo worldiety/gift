@@ -184,7 +184,7 @@ func (v PlayerView) body(ctx *gift.Context) gift.View {
 		}()
 	}
 
-	surface := Surface(p).Gravity(v.gravity).CornerRadius(v.radius).Key("surface").Label("Video").
+	surface := Surface(p).Gravity(v.gravity).CornerRadius(v.radius).Key("surface").Label(tr(txtVideo)).
 		OnTap(func() {
 			if !v.controls {
 				return
@@ -231,13 +231,13 @@ func roundButton(sym ui.Symbol, size, icon float32, label string, action func())
 // transport is jump back, play or pause, jump forward.
 func (v PlayerView) transport(status video.TimeControlStatus, touch func()) gift.View {
 	p := v.p
-	sym, label := solid.Pause, "Pause"
+	sym, label := solid.Pause, tr(txtPause)
 	if status == video.Paused {
-		sym, label = solid.Play, "Play"
+		sym, label = solid.Play, tr(txtPlay)
 	}
 	return ui.HStack(
 		ui.Spacer(),
-		roundButton(outline.Undo, skipSize, 28, "Back", func() {
+		roundButton(outline.Undo, skipSize, 28, tr(txtBack), func() {
 			p.Seek(p.CurrentTime() - v.skip)
 			touch()
 		}).Key("back"),
@@ -249,7 +249,7 @@ func (v PlayerView) transport(status video.TimeControlStatus, touch func()) gift
 			}
 			touch()
 		}).Key("play"),
-		roundButton(outline.Redo, skipSize, 28, "Forward", func() {
+		roundButton(outline.Redo, skipSize, 28, tr(txtForward), func() {
 			p.Seek(min(p.CurrentTime()+v.skip, p.Duration()))
 			touch()
 		}).Key("forward"),
@@ -268,9 +268,9 @@ func (v PlayerView) topBar(m *model, touch, changed func()) gift.View {
 	case vol < 0.5:
 		sym = solid.VolumeDown
 	}
-	label := "Mute"
+	label := tr(txtMute)
 	if muted {
-		label = "Unmute"
+		label = tr(txtUnmute)
 	}
 	disc := ui.ButtonStyle{Background: ui.ColorClear, CornerRadius: barButton / 2}
 	pressed := ui.ButtonStyle{Background: pillPress, CornerRadius: barButton / 2}
@@ -291,10 +291,10 @@ func (v PlayerView) topBar(m *model, touch, changed func()) gift.View {
 
 	row := []gift.View{volume, ui.Spacer()}
 	if v.onClose != nil {
-		row = append([]gift.View{roundButton(outline.Close, barButton, 22, "Close", v.onClose).Key("close")}, row...)
+		row = append([]gift.View{roundButton(outline.Close, barButton, 22, tr(txtClose), v.onClose).Key("close")}, row...)
 	}
 	if len(p.AudioTracks()) > 1 {
-		row = append(row, roundButton(solid.Headphones, barButton, 22, "Audio track", func() {
+		row = append(row, roundButton(solid.Headphones, barButton, 22, tr(txtAudioTrack), func() {
 			m.menu = !m.menu
 			touch()
 		}).Key("tracks"))
@@ -312,7 +312,7 @@ func (v PlayerView) bottomBar(m *model, touch, changed func()) gift.View {
 	at := func(f float64) time.Duration { return time.Duration(f * float64(dur)) }
 	bar := scrubber{
 		p:     p,
-		label: "Position",
+		label: tr(txtPosition),
 		onBegin: func() {
 			m.scrubbing, m.wasPlaying = true, p.TimeControlStatus() != video.Paused
 			p.Pause()
@@ -375,7 +375,7 @@ func (v PlayerView) trackMenu(m *model, touch, changed func()) gift.View {
 			MinHeight(barButton).Align(geom.Leading).Label(name).Key("track-"+t.Language+"-"+itoa(i)))
 	}
 	menu := ui.VStack(
-		ui.Text("Audio").FontSize(13).Foreground(ui.RGBA(255, 255, 255, 150)).
+		ui.Text(tr(txtAudio)).FontSize(13).Foreground(ui.RGBA(255, 255, 255, 150)).
 			PaddingInsets(geom.Insets{Left: 12, Top: 4, Bottom: 2}),
 		ui.VStack(rows...).Gap(2),
 	).Gap(4).Padding(8).Background(menuFace).CornerRadius(14).MaxWidth(320).Key("track-menu")

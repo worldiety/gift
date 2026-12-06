@@ -12,6 +12,7 @@ import (
 	"github.com/worldiety/gift/geom"
 	"github.com/worldiety/gift/icon/outline"
 	"github.com/worldiety/gift/ui"
+	"github.com/worldiety/i18n"
 )
 
 var pickerType = gift.RegisterType("filepicker.Picker")
@@ -100,7 +101,7 @@ func New(fsys fs.FS, onPick func(paths []string), onCancel func()) PickerView {
 	if onPick == nil {
 		panic("gift/ui/filepicker: New with a nil onPick")
 	}
-	return PickerView{fsys: fsys, onPick: onPick, onCancel: onCancel, start: ".", rootLabel: "Files"}
+	return PickerView{fsys: fsys, onPick: onPick, onCancel: onCancel, start: "."}
 }
 
 // Mode sets what the picker picks; see [Mode].
@@ -123,11 +124,12 @@ func (p PickerView) Start(dir string) PickerView {
 }
 
 // Title sets the line in the middle of the header. The default names the
-// mode: "Open", "Choose a folder", "Save".
+// mode in the language of the device, [ui.SetLanguage]: "Open", "Choose a
+// folder", "Save".
 func (p PickerView) Title(s string) PickerView { p.title = s; return p }
 
-// RootLabel sets the name of the root in the path bar. The default is
-// "Files".
+// RootLabel sets the name of the root in the path bar. The default, and what
+// "" stands for, is "Files" in the language of the device.
 func (p PickerView) RootLabel(s string) PickerView { p.rootLabel = s; return p }
 
 // Extensions limits the files that can be picked to these extensions,
@@ -217,9 +219,11 @@ type picker struct {
 	// selected holds the names of the selected files of the current
 	// directory.
 	selected map[string]bool
-	// err is the message of the last directory that could not be read, ""
-	// for none.
-	err string
+	// err is the error of errDir, the last directory that could not be
+	// read, and nil for none. The line above the list is made from both on
+	// every build, in the language of the device.
+	err    error
+	errDir string
 
 	list   *ui.ListState
 	query  *ui.TextEditor
@@ -269,7 +273,7 @@ func (p PickerView) body(ctx *gift.Context) gift.View {
 		p.header(pk, sl),
 		p.pathBar(pk, sl, dir),
 		ui.TextField(pk.query).
-			Placeholder("Filter").
+			Placeholder(tr(txtFilter)).
 			OnChange(func(string) { sl.touch() }).
 			Key("filter"),
 		p.status(pk),
@@ -286,10 +290,10 @@ func (p PickerView) body(ctx *gift.Context) gift.View {
 		// take back and do nothing, since the alert has no OnDismiss: it
 		// deliberately has none, so that a tap beside it changes nothing.
 		alert = ui.OnBack(ui.Alert(
-			"Replace "+strconv.Quote(name)+"?",
-			"A file with that name exists in this folder. Saving replaces it.",
-			ui.AlertCancel("Cancel", cancel),
-			ui.AlertDestructive("Replace", func() {
+			trv(txtReplaceTitle, named(name)...),
+			tr(txtReplaceDetail),
+			ui.AlertCancel(tr(txtCancel), cancel),
+			ui.AlertDestructive(tr(txtReplace), func() {
 				sl.confirm.Set(false)
 				p.onPick([]string{path.Join(pk.listing.dir, name)})
 			}),
@@ -329,7 +333,7 @@ func (p PickerView) load(ctx *gift.Context, pk *picker, sl slots, dir string) {
 				if log != nil {
 					log.Warn("filepicker: cannot read a directory", "dir", dir, "err", err)
 				}
-				pk.err = readError(dir, err)
+				pk.err, pk.errDir = err, dir
 				if pk.from != "" && pk.from != dir {
 					// Back where the person was; that listing is still here.
 					sl.dir.Set(pk.from)
@@ -345,7 +349,7 @@ func (p PickerView) load(ctx *gift.Context, pk *picker, sl slots, dir string) {
 				// in, and this is another one.
 				clear(pk.selected)
 			}
-			pk.loaded, pk.listing, pk.err, pk.failed = dir, l, "", false
+			pk.loaded, pk.listing, pk.err, pk.failed = dir, l, nil, false
 			sl.touch()
 		})
 	}()
@@ -354,21 +358,21 @@ func (p PickerView) load(ctx *gift.Context, pk *picker, sl slots, dir string) {
 // readError is the line shown above the list for a directory that could not
 // be read.
 func readError(dir string, err error) string {
-	name := path.Base(dir)
+	name := named(path.Base(dir))
 	switch {
 	case errors.Is(err, fs.ErrPermission):
-		return "No permission to open " + strconv.Quote(name) + "."
+		return trv(txtNoPermission, name...)
 	case errors.Is(err, fs.ErrNotExist):
-		return strconv.Quote(name) + " does not exist."
+		return trv(txtNotExist, name...)
 	}
-	return strconv.Quote(name) + " cannot be opened."
+	return trv(txtCannotOpen, name...)
 }
 
 // open goes into dir, leaving the selection and the filter behind.
 func (p PickerView) open(pk *picker, sl slots, dir string) {
 	clear(pk.selected)
 	pk.query.SetText("")
-	pk.err = ""
+	pk.err = nil
 	pk.list.SetCursor(-1)
 	pk.list.Reveal(0)
 	sl.dir.Set(dir)
@@ -486,11 +490,11 @@ func (p PickerView) exists(pk *picker, name string) bool {
 func (p PickerView) header(pk *picker, sl slots) gift.View {
 	title := p.title
 	if title == "" {
-		title = [...]string{Open: "Open", OpenMulti: "Open", Directory: "Choose a folder", Save: "Save"}[p.mode]
+		title = tr([...]i18n.StrHnd{Open: txtTitleOpen, OpenMulti: txtTitleOpen, Directory: txtTitleDirectory, Save: txtTitleSave}[p.mode])
 	}
-	action := [...]string{Open: "Open", OpenMulti: "Open", Directory: "Choose", Save: "Save"}[p.mode]
+	action := tr([...]i18n.StrHnd{Open: txtActionOpen, OpenMulti: txtActionOpen, Directory: txtActionDirectory, Save: txtActionSave}[p.mode])
 	if p.mode == OpenMulti && len(pk.selected) > 0 {
-		action += " (" + strconv.Itoa(len(pk.selected)) + ")"
+		action = trv(txtActionOpenCount, i18n.Int("n", len(pk.selected)))
 	}
 	can := p.canPick(pk)
 	fg := ui.ColorOnAccent
@@ -499,7 +503,7 @@ func (p PickerView) header(pk *picker, sl slots) gift.View {
 	}
 	cancel := gift.View(ui.Spacer().Key("no-cancel"))
 	if p.onCancel != nil {
-		cancel = ui.Button(ui.Text("Cancel"), p.onCancel).MinHeight(ui.ControlHitTarget).Key("cancel")
+		cancel = ui.Button(ui.Text(tr(txtCancel)), p.onCancel).MinHeight(ui.ControlHitTarget).Key("cancel")
 	}
 	return ui.HStack(
 		cancel,
@@ -522,9 +526,13 @@ func (p PickerView) pathBar(pk *picker, sl slots, dir string) gift.View {
 			if dir != "." {
 				p.open(pk, sl, parent(dir))
 			}
-		}).Disabled(dir == ".").Label("Up").MinHeight(36).Key("up"),
+		}).Disabled(dir == ".").Label(tr(txtUp)).MinHeight(36).Key("up"),
 	}
-	cs := crumbs(dir, p.rootLabel)
+	root := p.rootLabel
+	if root == "" {
+		root = tr(txtRoot)
+	}
+	cs := crumbs(dir, root)
 	for i, c := range cs {
 		if i > 0 {
 			parts = append(parts, ui.Text("/").Foreground(ui.ColorSecondaryLabel).Key("sep"+strconv.Itoa(i)))
@@ -551,8 +559,8 @@ func (p PickerView) pathBar(pk *picker, sl slots, dir string) gift.View {
 // bar while a directory is read, or nothing.
 func (p PickerView) status(pk *picker) gift.View {
 	switch {
-	case pk.err != "":
-		return ui.Text(pk.err).FontSize(13).Foreground(ui.ColorDanger).Key("error")
+	case pk.err != nil:
+		return ui.Text(readError(pk.errDir, pk.err)).FontSize(13).Foreground(ui.ColorDanger).Key("error")
 	case pk.loading != "":
 		return ui.ProgressBar(0).Indeterminate().Key("loading")
 	}
@@ -561,9 +569,9 @@ func (p PickerView) status(pk *picker) gift.View {
 
 func (p PickerView) rows(pk *picker, sl slots) gift.View {
 	if len(pk.shown) == 0 && pk.loading == "" {
-		msg := "This folder is empty."
+		msg := tr(txtEmpty)
 		if len(pk.listing.entries) > 0 {
-			msg = "Nothing here matches the filter."
+			msg = tr(txtNoMatch)
 		}
 		return ui.VStack(ui.Text(msg).Foreground(ui.ColorSecondaryLabel)).
 			Align(geom.Center).Padding(24).Flex(1).Key("empty")
@@ -586,7 +594,7 @@ func (p PickerView) rows(pk *picker, sl slots) gift.View {
 		}).
 			SelectedIcon(outline.Check).
 			OnTap(func(i int) { p.tap(pk, sl, i) }).
-			Label("Files").
+			Label(tr(txtList)).
 			Flex(1).
 			Key("list"),
 	).Padding(0).Flex(1).Key("card")
@@ -597,8 +605,8 @@ func (p PickerView) saveRow(pk *picker, sl slots) gift.View {
 		return ui.Box().Frame(0, 0).Key("no-save")
 	}
 	field := ui.TextField(pk.name).
-		Placeholder("Name").
-		Label("Name").
+		Placeholder(tr(txtName)).
+		Label(tr(txtName)).
 		OnChange(func(string) { sl.touch() }).
 		OnSubmit(func(string) { p.primary(pk, sl) }).
 		Flex(1).
@@ -608,7 +616,7 @@ func (p PickerView) saveRow(pk *picker, sl slots) gift.View {
 		note = pk.reason
 	}
 	return ui.VStack(
-		ui.HStack(ui.Text("Save as"), field).Align(geom.Center).Gap(8),
+		ui.HStack(ui.Text(tr(txtSaveAs)), field).Align(geom.Center).Gap(8),
 		ui.Text(note).FontSize(13).Foreground(ui.ColorDanger).Key("name-problem"),
 	).Gap(4).Key("save")
 }

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/worldiety/gift/geo"
+	"github.com/worldiety/i18n"
 )
 
 // Combine returns a provider that takes primary where it covers the region
@@ -47,6 +48,7 @@ func (c *combined) Info() ProviderInfo {
 		Name: ia.Name + "+" + ib.Name, Coverage: ib.Coverage, Resolution: ia.Resolution,
 		Step: min(ia.Step, ib.Step), Horizon: min(ia.Horizon, ib.Horizon), Cycle: min(ia.Cycle, ib.Cycle),
 		Variables: vars, Attribution: ia.Attribution + ", " + ib.Attribution,
+		LocalAttribution: func(b i18n.Bundler) string { return ia.AttributionIn(b) + ", " + ib.AttributionIn(b) },
 	}
 }
 

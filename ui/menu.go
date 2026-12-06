@@ -285,7 +285,7 @@ func menuPanel(st *menuState, spotlight bool, point geom.Point, hasPoint bool, r
 		spotlight:  spotlight,
 		holeRadius: radius,
 		maxWidth:   menuWidth,
-		label:      "Menu",
+		label:      tr(txtMenu),
 		onDismiss:  st.close,
 		onKey:      st.key,
 	}

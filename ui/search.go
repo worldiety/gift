@@ -48,14 +48,15 @@ type SearchFieldView struct {
 // The clear button leaves the focus and the on-screen keyboard where they
 // are, so that a new term can be typed at once, and escape clears the field
 // too, as on macOS; escape in an empty field goes on to whatever handles it
-// around it, a sheet that closes, say. The placeholder is "Search" unless
+// around it, a sheet that closes, say. The placeholder is "Search", in the
+// language of the device, unless
 // [SearchFieldView.Placeholder] says otherwise.
 func SearchField(ed *TextEditor) SearchFieldView {
 	if ed == nil {
 		panic("gift/ui: SearchField with a nil *TextEditor; create one with ui.NewTextEditor " +
 			"or, inside a component, with ui.Editor(ctx, name, initial)")
 	}
-	return SearchFieldView{ed: ed, placeholder: "Search"}
+	return SearchFieldView{ed: ed}
 }
 
 // Placeholder sets the text shown while the field is empty.
@@ -128,8 +129,12 @@ func (v SearchFieldView) body(ctx *gift.Context) gift.View {
 	if full {
 		right = searchClear
 	}
+	placeholder := v.placeholder
+	if placeholder == "" {
+		placeholder = tr(txtSearch)
+	}
 	field := TextField(v.ed).
-		Placeholder(v.placeholder).
+		Placeholder(placeholder).
 		Label(v.name).
 		OnChange(changed).
 		OnSubmit(v.onSubmit).
@@ -226,7 +231,7 @@ func (b searchClearButton) Build(*gift.BuildContext) gift.Element {
 	n := &searchClearNode{clear: b.clear, disc: ResolveColor(Fade(ColorSecondaryLabel, 0.6)), cross: ResolveColor(ColorControl)}
 	return gift.Element{
 		Key:      "search-clear",
-		Label:    "Clear",
+		Label:    tr(txtClear),
 		Layouter: n, Painter: n, Interactor: n,
 		// A tap here keeps the field focused and the keyboard up.
 		PreservesFocus: true,

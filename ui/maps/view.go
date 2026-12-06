@@ -78,7 +78,7 @@ func (v MapView) Build(bc *gift.BuildContext) gift.Element {
 	}
 	label := v.label
 	if label == "" {
-		label = "Map"
+		label = tr(txtMap)
 	}
 	// The gestures and the keys are handled by a child that covers the map,
 	// and the map keeps its own node to itself: a node has one timer, and

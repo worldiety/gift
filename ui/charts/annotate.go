@@ -2,7 +2,6 @@ package charts
 
 import (
 	"math"
-	"strconv"
 
 	"github.com/worldiety/gift"
 	"github.com/worldiety/gift/geom"
@@ -42,7 +41,7 @@ func (st *state) valueLabels() {
 		}
 		text := st.v.formatY(b.value)
 		if st.normal {
-			text = strconv.Itoa(int(math.Round((b.y1-b.y0)*100))) + " %"
+			text = percentText(int(math.Round((b.y1 - b.y0) * 100)))
 		}
 		st.values = append(st.values, valueLabel{text: text, bar: k, in: stacked})
 		if len(st.values) > maxValueLabels {

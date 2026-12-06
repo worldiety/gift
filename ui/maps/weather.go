@@ -547,7 +547,7 @@ func (w *weatherOverlay) PaintOverlay(ctx *gift.PaintContext, p Projection, boun
 	}
 	// The source the weather comes from, as its licence asks, above the
 	// map's own attribution.
-	if attr := w.sky.Info().Attribution; attr != "" {
+	if attr := w.sky.Info().AttributionIn(ui.Texts()); attr != "" {
 		ts := ui.TextStyle{Size: 10, Color: ui.RGB(40, 44, 52), Halo: ui.RGBA(255, 255, 255, 200)}
 		sz := ui.MeasureText(attr, ts)
 		ui.DrawText(ctx, attr, geom.Pt(bounds.Max.X-sz.W-8, bounds.Max.Y-sz.H-26), ts)

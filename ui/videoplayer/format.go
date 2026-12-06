@@ -5,7 +5,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/worldiety/gift/ui"
 	"github.com/worldiety/gift/video/ffmpeg"
+	"github.com/worldiety/i18n"
 )
 
 // clock formats d as m:ss, or h:mm:ss from an hour on, rounded down to the
@@ -56,20 +58,21 @@ var languages = map[string]string{
 	"zho": "中文", "chi": "中文", "kor": "한국어", "ara": "العربية", "heb": "עברית",
 }
 
-// channels names a channel count the way a menu does.
+// channels names a channel count the way a menu does, in the language of
+// the device.
 func channels(n int) string {
 	switch n {
 	case 1:
-		return "Mono"
+		return tr(txtMono)
 	case 2:
-		return "Stereo"
+		return tr(txtStereo)
 	case 6:
 		return "5.1"
 	case 8:
 		return "7.1"
 	}
 	if n > 0 {
-		return strconv.Itoa(n) + " channels"
+		return txtChannels.Get(ui.Texts(), float64(n), i18n.Int("n", n))
 	}
 	return ""
 }
@@ -90,7 +93,7 @@ func trackName(t ffmpeg.AudioTrack, i int) string {
 		parts = append(parts, c)
 	}
 	if len(parts) == 0 {
-		return "Track " + strconv.Itoa(i+1)
+		return txtTrack.Get(ui.Texts(), i18n.Int("n", i+1))
 	}
 	return strings.Join(parts, " · ")
 }

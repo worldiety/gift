@@ -2,7 +2,6 @@ package charts
 
 import (
 	"math"
-	"strconv"
 
 	"github.com/worldiety/gift"
 	"github.com/worldiety/gift/geom"
@@ -60,9 +59,9 @@ func (st *state) slices() []slice {
 func percent(share float64) string {
 	p := share * 100
 	if p > 0 && p < 1 {
-		return "<1 %"
+		return tr(txtUnderOnePercent)
 	}
-	return strconv.Itoa(int(math.Round(p))) + " %"
+	return percentText(int(math.Round(p)))
 }
 
 // polarChildren are the children of a pie: the legend, the labels in the
@@ -114,7 +113,7 @@ func (st *state) polarChildren() []gift.View {
 		s := v.marks[sl.mark].spec()
 		name := s.name
 		if name == "" {
-			name = "Value"
+			name = tr(txtValue)
 		}
 		kids = append(kids,
 			ui.Text(name).FontSize(labelSize).Foreground(ui.ColorSecondaryLabel).MaxLines(1),
@@ -127,7 +126,7 @@ func (st *state) polarChildren() []gift.View {
 	kids = append(kids, surface{n: st.node})
 	if len(pie) == 0 {
 		p.status = len(kids)
-		kids = append(kids, ui.Text("No Data").FontSize(titleSize).Foreground(ui.ColorSecondaryLabel))
+		kids = append(kids, ui.Text(tr(txtNoData)).FontSize(titleSize).Foreground(ui.ColorSecondaryLabel))
 	}
 	st.plan = p
 	return kids

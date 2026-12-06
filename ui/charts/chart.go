@@ -11,6 +11,7 @@ import (
 	"github.com/worldiety/gift/icon/outline"
 	"github.com/worldiety/gift/render"
 	"github.com/worldiety/gift/ui"
+	"github.com/worldiety/i18n"
 )
 
 var (
@@ -598,7 +599,7 @@ func (st *state) children() []gift.View {
 			c := &st.cache[row.mark]
 			name := row.name
 			if name == "" {
-				name = "Value"
+				name = tr(txtValue)
 			}
 			kids = append(kids, ui.HStack(
 				ui.Text(name).FontSize(titleSize).Foreground(ui.ColorSecondaryLabel).MaxLines(1),
@@ -613,7 +614,7 @@ func (st *state) children() []gift.View {
 		p.reset = len(kids)
 		kids = append(kids, ui.Button(ui.Icon(outline.ZoomOut).Size(16).Foreground(ui.ColorLabel), st.resetZoom).
 			Background(ui.Fade(ui.ColorSurface, 0.9)).Border(ui.Border{Width: 1, Color: ui.ColorSeparator}).
-			CornerRadius(14).Padding(6).Label("Reset Zoom").Key("charts.reset"))
+			CornerRadius(14).Padding(6).Label(tr(txtResetZoom)).Key("charts.reset"))
 	}
 	if msg := st.statusText(); msg != "" {
 		p.status = len(kids)
@@ -644,9 +645,9 @@ func (st *state) statusText() string {
 	case st.errText != "" && st.empty:
 		return st.errText
 	case st.busy && st.empty:
-		return "Loading…"
+		return tr(txtLoading)
 	case st.empty && st.size.W > 0:
-		return "No Data"
+		return tr(txtNoData)
 	}
 	return ""
 }
@@ -790,7 +791,7 @@ func describe(v ChartView) string {
 		}
 	}
 	if len(names) == 0 {
-		return "Chart"
+		return tr(txtChart)
 	}
-	return "Chart of " + strings.Join(names, ", ")
+	return txtChartOf.Get(ui.Texts(), i18n.String("names", strings.Join(names, ", ")))
 }

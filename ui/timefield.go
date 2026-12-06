@@ -130,7 +130,7 @@ func (v TimeFieldView) Build(*gift.BuildContext) gift.Element {
 	}
 	name := v.name
 	if name == "" {
-		name = "Time"
+		name = tr(txtTime)
 	}
 	return v.entryLook.build(n, v.base, name)
 }

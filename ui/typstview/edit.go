@@ -9,6 +9,7 @@ import (
 
 	"github.com/worldiety/gift/ui"
 	"github.com/worldiety/gift/ui/syntax"
+	"github.com/worldiety/i18n"
 )
 
 // The editing of a document, as the pages of an [Editor] do it and as a
@@ -838,7 +839,8 @@ func (d *Document) setMarker(m string) {
 
 // InsertTable inserts a table of the given number of columns and rows below
 // the paragraph of the caret, with a header row, and puts the caret into its
-// first cell. In a table, below the paragraph means below the table.
+// first cell. In a table, below the paragraph means below the table. The
+// placeholders in its cells are in the language of the device.
 func (d *Document) InsertTable(columns, rows int) {
 	columns, rows = max(1, columns), max(1, rows)
 	src := d.src
@@ -868,17 +870,18 @@ func (d *Document) InsertTable(columns, rows int) {
 		if c == 0 {
 			first = b.Len()
 		}
-		b.WriteString("Column " + strconv.Itoa(c+1))
+		b.WriteString(markupText.Replace(txtColumn.Get(ui.Texts(), i18n.Int("n", c+1))))
 		b.WriteString("]]")
 	}
 	b.WriteString("),\n")
+	cell := "[" + markupText.Replace(tr(txtCell)) + "]"
 	for range rows {
 		b.WriteString("  ")
 		for c := range columns {
 			if c > 0 {
 				b.WriteString(", ")
 			}
-			b.WriteString("[Text]")
+			b.WriteString(cell)
 		}
 		b.WriteString(",\n")
 	}

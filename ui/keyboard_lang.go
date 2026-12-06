@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/worldiety/gift"
+	"golang.org/x/text/language"
 )
 
 // The languages of the on-screen keyboard.
@@ -162,7 +163,8 @@ type KeyboardLanguages struct {
 	// Default is the language of the layout the keyboard shows when neither
 	// a hint nor the user says otherwise, as a BCP 47 tag or a locale such
 	// as "de_DE.UTF-8". The layout that fits it best is used, see
-	// [SetKeyboardHint]. Empty is German.
+	// [SetKeyboardHint]. Empty is the language of the device, [Language],
+	// and German where none was set.
 	Default string
 
 	// Offer lists the layouts the language key offers, by tag and in this
@@ -294,12 +296,16 @@ func (l *keyboardLanguage) resolve() {
 	for i := range kbRegistry {
 		all[i] = kbRegistry[i].tag
 	}
-	if l.cfg.Default == "" {
+	def := l.cfg.Default
+	if def == "" && Language() != language.Und {
+		def = Language().String()
+	}
+	if def == "" {
 		l.defaultTag = "de"
 		if _, ok := kbLookup("de"); !ok && len(all) > 0 {
 			l.defaultTag = all[0]
 		}
-	} else if l.defaultTag = matchLayout(l.cfg.Default, all); l.defaultTag == "" && len(all) > 0 {
+	} else if l.defaultTag = matchLayout(def, all); l.defaultTag == "" && len(all) > 0 {
 		l.defaultTag = all[0]
 	}
 	offered := make([]string, len(l.offer))
@@ -533,10 +539,10 @@ func buildLayout(r kbRegistered, multi bool) *kbLayout {
 			units: units,
 		}
 	}
-	l.lower = letters(false, "?123")
-	l.upper = letters(true, "?123")
+	l.lower = letters(false, tr(txtSymbols))
+	l.upper = letters(true, tr(txtSymbols))
 	l.symbols = kbPage{
-		rows:  [kbRows][]kbKey{kbSymbolRows[0], kbSymbolRows[1], kbSymbolRows[2], kbSymbolRows[3], kbBottom("ABC", multi, r.name)},
+		rows:  [kbRows][]kbKey{kbSymbolRows[0], kbSymbolRows[1], kbSymbolRows[2], kbSymbolRows[3], kbBottom(tr(txtLetters), multi, r.name)},
 		fill:  [kbRows]bool{true, true, true, true, true},
 		units: 0,
 	}
@@ -601,7 +607,7 @@ var kbSymbolRows = [kbRows - 1][]kbKey{
 func kbBottom(page string, multi bool, name string) []kbKey {
 	row := make([]kbKey, 0, 7)
 	row = append(row, kbKey{label: page, id: "page", cmd: kbFlip, w: 1.5})
-	space, label := float32(3.5), "space"
+	space, label := float32(3.5), tr(txtSpace)
 	if multi {
 		row = append(row, kbKey{id: "language", cmd: kbLanguage, w: 1})
 		space, label = 2.5, name

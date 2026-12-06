@@ -16,19 +16,18 @@ import (
 // FILEOPENDIALOGOPTIONS of shobjidl_core.h, the ones this package sets or
 // clears.
 const (
-	fosOverwritePrompt   = 0x2
-	fosNoChangeDir       = 0x8
-	fosPickFolders       = 0x20
-	fosForceFileSystem   = 0x40
-	fosAllowMultiSelect  = 0x200
-	fosPathMustExist     = 0x800
-	fosFileMustExist     = 0x1000
-	sigdnFileSysPath     = 0x80058000 // SIGDN_FILESYSPATH
-	winCoInitFlags       = 0x2 | 0x4  // COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE
-	winDialogClass       = "#32770"   // the window class of a dialog box
-	winGLFWClass         = "GLFW30"   // the class of a GLFW window, Ebitengine's
-	winGLFWHelperClass   = "GLFW3 Helper"
-	winDefaultFilterName = "Supported files"
+	fosOverwritePrompt  = 0x2
+	fosNoChangeDir      = 0x8
+	fosPickFolders      = 0x20
+	fosForceFileSystem  = 0x40
+	fosAllowMultiSelect = 0x200
+	fosPathMustExist    = 0x800
+	fosFileMustExist    = 0x1000
+	sigdnFileSysPath    = 0x80058000 // SIGDN_FILESYSPATH
+	winCoInitFlags      = 0x2 | 0x4  // COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE
+	winDialogClass      = "#32770"   // the window class of a dialog box
+	winGLFWClass        = "GLFW30"   // the class of a GLFW window, Ebitengine's
+	winGLFWHelperClass  = "GLFW3 Helper"
 )
 
 // HRESULTs this package tells apart.
@@ -114,7 +113,7 @@ func filterSpec(name string, exts []string) (label, pattern string) {
 	pattern = strings.Join(ps, ";")
 	name = strings.TrimSpace(winText(name))
 	if name == "" {
-		name = winDefaultFilterName
+		name = tr(txtSupportedFiles)
 	}
 	return name + " (" + pattern + ")", pattern
 }

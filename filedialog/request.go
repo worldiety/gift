@@ -35,7 +35,8 @@ type result struct {
 }
 
 // request turns d into what a platform layer is handed, logging what it had
-// to drop.
+// to drop. The texts it fills in are in the language of the device as it is
+// now.
 func (d Dialog) request() request {
 	r := request{
 		mode:       d.mode,
@@ -47,7 +48,7 @@ func (d Dialog) request() request {
 	}
 	r.accept = acceptLabel(d.mode)
 	if r.filterName == "" {
-		r.filterName = "Supported files"
+		r.filterName = tr(txtSupportedFiles)
 	}
 	if d.mode != Directory {
 		r.exts = d.exts
@@ -81,24 +82,28 @@ func (d Dialog) request() request {
 
 func valid(s string) string { return strings.ToValidUTF8(s, "�") }
 
+// defaultTitle is the title of a dialog in mode m that was given none, in the
+// language of the device.
 func defaultTitle(m Mode) string {
 	switch m {
 	case Directory:
-		return "Choose a folder"
+		return tr(txtTitleDirectory)
 	case Save:
-		return "Save"
+		return tr(txtTitleSave)
 	}
-	return "Open"
+	return tr(txtTitleOpen)
 }
 
+// acceptLabel is the label of the primary button of a dialog in mode m, in
+// the language of the device.
 func acceptLabel(m Mode) string {
 	switch m {
 	case Directory:
-		return "Choose"
+		return tr(txtAcceptDirectory)
 	case Save:
-		return "Save"
+		return tr(txtAcceptSave)
 	}
-	return "Open"
+	return tr(txtAcceptOpen)
 }
 
 // normalizeExts turns ".JPG", "jpg" and "jpg " into ".jpg".

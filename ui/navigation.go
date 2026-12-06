@@ -445,7 +445,7 @@ func (v NavigationStackView) bar(top int) gift.View {
 			Border(Border{}).
 			CornerRadius(0).
 			PressedStyle(ButtonStyle{Background: ColorControlPressed, CornerRadius: 8}).
-			Label("Back")
+			Label(tr(txtBack))
 	} else {
 		// A spacer of the same minimum width as the affordance would be,
 		// so that the centred title does not jump sideways when a screen is

@@ -12,6 +12,7 @@ import (
 	"github.com/worldiety/gift/render"
 	"github.com/worldiety/gift/typst"
 	"github.com/worldiety/gift/ui"
+	"github.com/worldiety/i18n"
 )
 
 var (
@@ -156,7 +157,7 @@ func pageList(d *Document, zoom float32, editable bool) ui.ScrollView {
 	case d.err != nil:
 		kids = append(kids, ui.Text(d.err.Error()).Foreground(ui.ColorSecondaryLabel))
 	default:
-		kids = append(kids, ui.Text("Setting…").Foreground(ui.ColorSecondaryLabel))
+		kids = append(kids, ui.Text(tr(txtSetting)).Foreground(ui.ColorSecondaryLabel))
 	}
 	return ui.VScroll(kids...).Gap(16).Padding(16).Align(geom.Alignment{X: 0.5}).
 		Background(ui.ColorBackground)
@@ -181,16 +182,16 @@ func toolbar(d *Document) gift.View {
 	}
 	gap := func() gift.View { return ui.Box().Frame(1, 18).Background(ui.ColorSeparator) }
 	return ui.HStack(
-		icon(outline.LetterBold, "Strong", d.ToggleStrong),
-		icon(outline.LetterItalic, "Emphasis", d.ToggleEmphasis),
+		icon(outline.LetterBold, tr(txtStrong), d.ToggleStrong),
+		icon(outline.LetterItalic, tr(txtEmphasis), d.ToggleEmphasis),
 		gap(),
-		word("H1", "Heading 1", func() { d.SetHeading(1) }),
-		word("H2", "Heading 2", func() { d.SetHeading(2) }),
-		icon(outline.Paragraph, "Paragraph", func() { d.SetHeading(0) }),
+		word(tr(txtH1), tr(txtHeading1), func() { d.SetHeading(1) }),
+		word(tr(txtH2), tr(txtHeading2), func() { d.SetHeading(2) }),
+		icon(outline.Paragraph, tr(txtParagraph), func() { d.SetHeading(0) }),
 		gap(),
-		icon(outline.List, "Bulleted list", func() { d.ToggleList(false) }),
-		icon(outline.OrderedList, "Numbered list", func() { d.ToggleList(true) }),
-		icon(outline.Grid, "Insert table", func() { d.InsertTable(3, 2) }),
+		icon(outline.List, tr(txtBulletedList), func() { d.ToggleList(false) }),
+		icon(outline.OrderedList, tr(txtNumberedList), func() { d.ToggleList(true) }),
+		icon(outline.Grid, tr(txtInsertTable), func() { d.InsertTable(3, 2) }),
 		ui.Spacer(),
 		status(d),
 	).Gap(2).Align(geom.Center).PaddingInsets(geom.Insets{Left: 8, Right: 12, Top: 4, Bottom: 4}).
@@ -207,13 +208,10 @@ func status(d *Document) gift.View {
 		return ui.Text(describe(d.Source(), d.diags[0])).FontSize(12).Foreground(ui.ColorDanger)
 	}
 	if d.pages == nil {
-		return ui.Text("Setting…").FontSize(12).Foreground(ui.ColorSecondaryLabel)
+		return ui.Text(tr(txtSetting)).FontSize(12).Foreground(ui.ColorSecondaryLabel)
 	}
 	n := len(d.pages.Pages)
-	s := fmt.Sprintf("%d pages", n)
-	if n == 1 {
-		s = "1 page"
-	}
+	s := txtPages.Get(ui.Texts(), float64(n), i18n.Int("n", n))
 	return ui.Text(s).FontSize(12).Foreground(ui.ColorSecondaryLabel)
 }
 
@@ -222,7 +220,7 @@ func describe(src string, g typst.Diagnostic) string {
 	if g.Start < 0 || g.Start > len(src) {
 		return g.Message
 	}
-	return fmt.Sprintf("Line %d: %s", strings.Count(src[:g.Start], "\n")+1, g.Message)
+	return txtLine.Get(ui.Texts(), i18n.Int("n", strings.Count(src[:g.Start], "\n")+1), i18n.String("message", g.Message))
 }
 
 // fill lays its one child out in the constraints it is given.
@@ -252,7 +250,7 @@ func (v docPage) Build(*gift.BuildContext) gift.Element {
 	n := &docPageNode{v: v}
 	el := gift.Element{Key: fmt.Sprint(v.page), Layouter: n, Painter: n}
 	if v.editable {
-		el.Interactor, el.Focusable, el.Label = n, true, "Page "+fmt.Sprint(v.page+1)
+		el.Interactor, el.Focusable, el.Label = n, true, txtPage.Get(ui.Texts(), i18n.Int("n", v.page+1))
 	}
 	return el
 }

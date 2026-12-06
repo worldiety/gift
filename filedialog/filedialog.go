@@ -75,8 +75,9 @@ func (d Dialog) Mode(m Mode) Dialog {
 	return d
 }
 
-// Title sets the title of the dialog. The default names the mode: "Open",
-// "Choose a folder", "Save". macOS shows it as the message above the panel.
+// Title sets the title of the dialog. The default names the mode in the
+// language of the device, [ui.SetLanguage]: "Open", "Choose a folder",
+// "Save". macOS shows it as the message above the panel.
 func (d Dialog) Title(s string) Dialog { d.title = s; return d }
 
 // Start sets the directory the dialog opens in, an operating system path.
@@ -99,7 +100,8 @@ func (d Dialog) Extensions(exts ...string) Dialog {
 }
 
 // FilterName sets the label of the filter made from [Dialog.Extensions],
-// where the system shows one. The default is "Supported files".
+// where the system shows one. The default is "Supported files" in the
+// language of the device.
 func (d Dialog) FilterName(s string) Dialog { d.filterName = s; return d }
 
 // SuggestedName fills the name field of [Save] mode.

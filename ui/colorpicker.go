@@ -247,24 +247,24 @@ func (v ColorPickerView) body(ctx *gift.Context) gift.View {
 		content = colorSpectrum{v: v, bg: bgc}
 	case 2:
 		content = VStack(
-			channelRow("RED", colorSlider{v: v, channel: 0}),
-			channelRow("GREEN", colorSlider{v: v, channel: 1}),
-			channelRow("BLUE", colorSlider{v: v, channel: 2}),
+			channelRow(tr(txtRed), colorSlider{v: v, channel: 0}),
+			channelRow(tr(txtGreen), colorSlider{v: v, channel: 1}),
+			channelRow(tr(txtBlue), colorSlider{v: v, channel: 2}),
 		).Gap(14).Frame(pickerWidth, pickerArea).Align(geom.Alignment{X: 0, Y: 0})
 	default:
 		content = colorGrid{v: v, bg: bgc}
 	}
 	kids := []gift.View{
-		SegmentedControl(mode.Get(), []string{"Grid", "Spectrum", "Sliders"}, mode.Set).Frame(pickerWidth, geom.Unbounded()),
+		SegmentedControl(mode.Get(), []string{tr(txtGrid), tr(txtSpectrum), tr(txtSliders)}, mode.Set).Frame(pickerWidth, geom.Unbounded()),
 		content,
 	}
 	if !v.noAlpha {
-		kids = append(kids, channelRow("OPACITY", colorSlider{v: v, channel: 3}))
+		kids = append(kids, channelRow(tr(txtOpacity), colorSlider{v: v, channel: 3}))
 	}
 	kids = append(kids, HStack(
 		colorSwatch{c: v.value, size: 44},
 		Spacer(),
-		Text("Hex").FontSize(15).Foreground(ColorSecondaryLabel),
+		Text(tr(txtHex)).FontSize(15).Foreground(ColorSecondaryLabel),
 		TextField(hex).OnChange(typed).OnSubmit(typed).Frame(124, geom.Unbounded()).Key("color-hex"),
 	).Gap(10).Align(geom.Center).Frame(pickerWidth, geom.Unbounded()))
 	return VStack(kids...).Gap(16).Align(geom.Alignment{X: 0, Y: 0}).Frame(pickerWidth, geom.Unbounded())
@@ -748,7 +748,7 @@ func (b colorWellButton) Build(*gift.BuildContext) gift.Element {
 	n := &colorWellNode{b: b, gap: ResolveColor(ColorBackground), focusRing: resolveBorder(defaultFieldFocusRing)}
 	label := b.label
 	if label == "" {
-		label = "Colour"
+		label = tr(txtColour)
 	}
 	return gift.Element{Key: "color-well", Label: label, Layouter: n, Painter: n, Interactor: n, Focusable: true}
 }

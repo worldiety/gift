@@ -106,7 +106,7 @@ func (v DateFieldView) Build(*gift.BuildContext) gift.Element {
 	}
 	name := v.name
 	if name == "" {
-		name = "Date"
+		name = tr(txtDate)
 	}
 	return v.entryLook.build(n, v.base, name)
 }

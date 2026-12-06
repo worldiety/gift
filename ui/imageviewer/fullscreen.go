@@ -207,7 +207,7 @@ func (c canvas) Build(*gift.BuildContext) gift.Element {
 	}
 	return gift.Element{
 		Key:         "imageviewer",
-		Label:       "Picture viewer",
+		Label:       tr(txtViewer),
 		Layouter:    n,
 		Painter:     n,
 		Interactor:  n,
@@ -565,12 +565,12 @@ func (button) ViewType() gift.TypeID { return buttonType }
 
 func (b button) Build(*gift.BuildContext) gift.Element {
 	n := &buttonNode{b: b}
-	key, label := "viewer-close", "Close"
+	key, label := "viewer-close", tr(txtClose)
 	switch b.role {
 	case rolePrev:
-		key, label = "viewer-previous", "Previous picture"
+		key, label = "viewer-previous", tr(txtPrevious)
 	case roleNext:
-		key, label = "viewer-next", "Next picture"
+		key, label = "viewer-next", tr(txtNext)
 	}
 	return gift.Element{Key: key, Label: label, Layouter: n, Painter: n, Interactor: n}
 }

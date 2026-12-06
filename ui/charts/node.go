@@ -2,7 +2,6 @@ package charts
 
 import (
 	"math"
-	"strconv"
 	"time"
 
 	"github.com/worldiety/gift"
@@ -165,7 +164,7 @@ func (n *plotNode) Layout(ctx *gift.LayoutContext, c geom.Constraints) geom.Size
 	xt := st.xTicks(lo, hi, plot.Width())
 	yf := v.yFormat
 	if st.normal && yf == nil {
-		yf = func(y float64) string { return strconv.Itoa(int(math.Round(y*100))) + " %" }
+		yf = func(y float64) string { return percentText(int(math.Round(y * 100))) }
 	}
 	yt := numberTicks(ylo, yhi, plot.Height(), 36, yf)
 	st.valueLabels()

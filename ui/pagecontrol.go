@@ -1,7 +1,7 @@
 package ui
 
 import (
-	"strconv"
+	"github.com/worldiety/i18n"
 
 	"github.com/worldiety/gift"
 	"github.com/worldiety/gift/geom"
@@ -142,7 +142,7 @@ func (n *pageControlNode) Paint(ctx *gift.PaintContext) {
 
 // AccessibleValue implements [gift.ValueReporter]: "page 2 of 5".
 func (n *pageControlNode) AccessibleValue(gift.ControlState) string {
-	return "page " + strconv.Itoa(n.v.current+1) + " of " + strconv.Itoa(n.v.count)
+	return trv(txtPageOf, i18n.Int("n", n.v.current+1), i18n.Int("count", n.v.count))
 }
 
 // turnTo reports page i, kept inside the pages, and takes it as current for
