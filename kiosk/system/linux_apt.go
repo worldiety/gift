@@ -45,7 +45,9 @@ func (s *linuxSystem) InstallUpdates(ctx context.Context, kind UpdateKind, progr
 	defer release()
 	args := append([]string{"-y", "-q", "-o", "DPkg::Lock::Timeout=600", "-o", "APT::Status-Fd=3",
 		"-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"}, upgradeVerb(kind)...)
-	return runWithStatus(ctx, progress, "apt-get", args...)
+	err := runWithStatus(ctx, progress, "apt-get", args...)
+	s.keepAfterApt(ctx)
+	return err
 }
 
 // runWithStatus runs apt-get with its status lines on file descriptor 3 and
@@ -153,5 +155,6 @@ func (s *linuxSystem) UpgradeRelease(ctx context.Context, progress func(Progress
 		progress(Progress{Fraction: -1, Status: "Upgrading the release"})
 	}
 	_, err := run(ctx, aptEnv, "do-release-upgrade", "-f", "DistUpgradeViewNonInteractive")
+	s.keepAfterApt(ctx)
 	return err
 }

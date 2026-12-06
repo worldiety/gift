@@ -162,6 +162,9 @@ func update(ctx context.Context, restart bool) error {
 	}
 	prev, _ := loadState()
 	report(PhaseChecking, prev.Name)
+	// First, and without the network: an upgrade of the system since the
+	// last start may have taken the display manager or the splash.
+	keep(ctx)
 	p, err := detect()
 	if err != nil {
 		return err
@@ -481,6 +484,7 @@ func cmdUninstall(args []string) error {
 	step("removing the installer")
 	run(ctx, "", nil, "systemctl", "disable", "--quiet", unitName)
 	os.Remove(unitPath)
+	os.Remove(aptHook)
 	os.RemoveAll(filepath.Dir(configPath))
 	if !*keep {
 		os.RemoveAll(varDir)
@@ -489,6 +493,34 @@ func cmdUninstall(args []string) error {
 	run(ctx, "", nil, "systemctl", "daemon-reload")
 	step("removed; the packages stay. Restart the device.")
 	return nil
+}
+
+// cmdRepair takes back what the script of a package took from the kiosk;
+// apt runs it after every run of dpkg, see renderAptHook. It takes no lock:
+// the installer's own runs of apt call it while they hold it, and it only
+// sets what it finds changed.
+func cmdRepair(args []string) error {
+	fs := flag.NewFlagSet("repair", flag.ContinueOnError)
+	if _, err := parseArgs(fs, args); err != nil {
+		return err
+	}
+	if os.Geteuid() != 0 {
+		return errors.New("the repair changes the system; run it with sudo")
+	}
+	keep(context.Background())
+	return nil
+}
+
+// keep runs system.KeepKiosk and says what it took back. A failure fails
+// nothing: the kiosk runs as it is, and the next start tries again.
+func keep(ctx context.Context) {
+	kept, err := system.KeepKiosk(ctx)
+	for _, k := range kept {
+		step("took back %s", k)
+	}
+	if err != nil {
+		note("the kiosk could not take back what an upgrade took: %v", err)
+	}
 }
 
 // lock takes the lock of the installer, so that an update from a shell and
@@ -628,8 +660,14 @@ func copySelf() error {
 	return writeAtomic(selfPath, b.Bytes(), 0o755)
 }
 
-// writeUnit writes the unit of the installer if it changed.
+// writeUnit writes the unit of the installer and its hook into apt, each if
+// it changed.
 func writeUnit(ctx context.Context) error {
+	if b, err := os.ReadFile(aptHook); err != nil || string(b) != renderAptHook() {
+		if err := writeAtomic(aptHook, []byte(renderAptHook()), 0o644); err != nil {
+			return err
+		}
+	}
 	if b, err := os.ReadFile(unitPath); err == nil && string(b) == renderUnit() {
 		return nil
 	}

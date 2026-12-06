@@ -16,6 +16,7 @@ const (
 	selfPath   = "/usr/local/sbin/gift-kiosk-installer"
 	unitName   = "gift-kiosk-installer.service"
 	unitPath   = "/etc/systemd/system/" + unitName
+	aptHook    = "/etc/apt/apt.conf.d/99gift-kiosk-installer"
 	configPath = "/etc/gift-kiosk-installer/installer.yml"
 	varDir     = "/var/lib/gift-kiosk-installer"
 	srcDir     = varDir + "/src"   // the checkout
@@ -130,6 +131,17 @@ TimeoutStartSec=3600
 
 [Install]
 WantedBy=multi-user.target
+`
+}
+
+// renderAptHook is the configuration of apt that runs repair after every
+// run of dpkg: the package scripts are done by then. The test keeps apt
+// working where the installer was removed by hand.
+func renderAptHook() string {
+	return marker + `
+// After every run of dpkg the kiosk takes back what the script of a package
+// took from it, such as display-manager.service or Plymouth's theme.
+DPkg::Post-Invoke { "[ ! -x ` + selfPath + ` ] || ` + selfPath + ` repair || true"; };
 `
 }
 

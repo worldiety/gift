@@ -61,8 +61,17 @@
 //
 //	gift-kiosk-installer update [-restart]   what the unit runs at every start
 //	gift-kiosk-installer status              what is installed
+//	gift-kiosk-installer repair              takes back what a package took from the kiosk
 //	gift-kiosk-installer uninstall [-keep]   removes the kiosk and the installer
 //	gift-kiosk-installer launch PROGRAM ...  the session's launcher
+//
+// An upgrade of the system may take something from the kiosk: on Raspberry
+// Pi OS the script of the package lightdm points display-manager.service
+// at lightdm again, and the device starts its login beside the kiosk, and
+// the one of rpd-plym-splash puts its own theme back into Plymouth. repair
+// takes it back. apt runs it after every run of dpkg, through a hook the
+// installer puts into /etc/apt/apt.conf.d, the update runs it at every
+// start, and the kiosk after the updates it installs itself.
 //
 // The installer knows apt, so Debian, Raspberry Pi OS and Ubuntu.
 package main
@@ -91,6 +100,8 @@ func main() {
 		err = cmdStatus(args[1:])
 	case "uninstall":
 		err = cmdUninstall(args[1:])
+	case "repair":
+		err = cmdRepair(args[1:])
 	case "help", "-h", "-help", "--help":
 		usage()
 		return
@@ -111,6 +122,7 @@ func usage() {
   sudo kiosk-installer [-repo URL -dir DIR] [-no-reboot] PACKAGE[@BRANCH] install
   sudo gift-kiosk-installer update [-restart]
   gift-kiosk-installer status
+  sudo gift-kiosk-installer repair
   sudo gift-kiosk-installer uninstall [-keep]
 
 Installs a gift program from its repository as the kiosk of the device and

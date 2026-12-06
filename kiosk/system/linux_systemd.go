@@ -102,7 +102,9 @@ func (s *linuxSystem) Startup(ctx context.Context) (Startup, error) {
 	name, exe := installedKiosk()
 	st := Startup{Installed: name != "", Executable: exe, Kiosk: os.Getenv(kioskEnv) != ""}
 	st.Desktop = desktopManager(name) != ""
-	if name != "" && currentManager() == unitName(name) {
+	// The enabled unit is the choice; display-manager.service may have been
+	// taken by the script of a package since, see KeepKiosk.
+	if name != "" && (kioskWanted(name) || currentManager() == unitName(name)) {
 		st.Boot = BootKiosk
 	}
 	if b, err := os.ReadFile(SourceFile); err == nil {

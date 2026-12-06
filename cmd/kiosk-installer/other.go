@@ -11,3 +11,4 @@ func cmdUpdate([]string) error    { return errLinux }
 func cmdLaunch([]string) error    { return errLinux }
 func cmdStatus([]string) error    { return errLinux }
 func cmdUninstall([]string) error { return errLinux }
+func cmdRepair([]string) error    { return errLinux }

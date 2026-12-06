@@ -290,3 +290,16 @@ func TestTheVersionOfTheInstallerIsGifts(t *testing.T) {
 		}
 	}
 }
+
+// The hook of apt runs repair after every run of dpkg, is marked as the
+// installer's own, and keeps apt working without the installer.
+func TestAptHook(t *testing.T) {
+	h := renderAptHook()
+	if !strings.HasPrefix(h, marker) {
+		t.Fatalf("the hook is not marked:\n%s", h)
+	}
+	want := `DPkg::Post-Invoke { "[ ! -x ` + selfPath + ` ] || ` + selfPath + ` repair || true"; };`
+	if !strings.Contains(h, want) {
+		t.Fatalf("the hook lacks %s:\n%s", want, h)
+	}
+}
