@@ -447,7 +447,7 @@ type alertRole uint8
 const (
 	// roleDefault is the ordinary affirmative choice.
 	roleDefault alertRole = iota
-	// roleCancel backs out. It is drawn in the plain label colour, because
+	// roleCancel backs out. It is a wash of the plain label colour, because
 	// the accent is the colour of the thing the user is most likely to want
 	// and "cancel" is not it.
 	roleCancel
@@ -455,17 +455,17 @@ const (
 	roleDestructive
 )
 
-// AlertAction is the ordinary choice of an alert, drawn in [ColorAccent].
+// AlertAction is the ordinary choice of an alert, filled with [ColorAccent].
 func AlertAction(title string, fn func()) AlertButton {
 	return AlertButton{title: title, action: fn}
 }
 
-// AlertCancel is the choice that backs out, drawn in [ColorLabel].
+// AlertCancel is the choice that backs out, in a wash of [ColorLabel].
 func AlertCancel(title string, fn func()) AlertButton {
 	return AlertButton{title: title, action: fn, role: roleCancel}
 }
 
-// AlertDestructive is the choice that destroys something, drawn in
+// AlertDestructive is the choice that destroys something, filled with
 // [ColorDanger].
 func AlertDestructive(title string, fn func()) AlertButton {
 	return AlertButton{title: title, action: fn, role: roleDestructive}
@@ -536,9 +536,16 @@ func (a AlertView) Build(bc *gift.BuildContext) gift.Element {
 	if len(a.buttons) > 0 {
 		cols := make([]gift.View, len(a.buttons))
 		for i, b := range a.buttons {
-			cols[i] = a.button(i, b)
+			cols[i] = a.button(i, b, len(a.buttons) > 2)
 		}
-		rows = append(rows, HStack(cols...).Gap(8).Key("buttons"))
+		// Two choices side by side, more one under the other at the full
+		// width of the card, as on iOS: three capsules in a row of 280
+		// points leave each title a word of five letters.
+		if len(cols) <= 2 {
+			rows = append(rows, HStack(cols...).Gap(8).Key("buttons"))
+		} else {
+			rows = append(rows, VStack(cols...).Gap(8).Key("buttons"))
+		}
 	}
 
 	return VStack(rows...).
@@ -560,24 +567,27 @@ func (a AlertView) Build(bc *gift.BuildContext) gift.Element {
 		Build(bc)
 }
 
-func (a AlertView) button(i int, b AlertButton) gift.View {
-	fg := ColorAccent
+func (a AlertView) button(i int, b AlertButton, stacked bool) gift.View {
+	// The buttons of iOS 26's alerts: capsules of one height side by side,
+	// the choice the user most likely wants filled, cancel in a wash of the
+	// label colour, a destructive choice filled in [ColorDanger].
+	v, tint := ButtonProminent, ColorAccent
 	switch b.role {
 	case roleCancel:
-		fg = ColorLabel
+		v, tint = ButtonTinted, ColorLabel
 	case roleDestructive:
-		fg = ColorDanger
+		tint = ColorDanger
 	}
-	return Button(
-		Text(b.title).FontSize(alertTitleSize).Foreground(fg).MaxLines(1),
-		b.action,
-	).
+	btn := Button(Text(b.title).MaxLines(1), b.action).
+		Variant(v).
+		Tint(tint).
+		PaddingInsets(geom.Insets{Top: 6, Bottom: 6, Left: 12, Right: 12}).
 		Key("alert-button-" + strconv.Itoa(i)).
-		Flex(1).
-		MinHeight(ControlHitTarget).
-		MinWidth(ControlHitTarget).
-		Align(geom.Center).
 		Label(b.title)
+	if stacked {
+		return btn.Frame(alertWidth-2*alertPadding, geom.Unbounded())
+	}
+	return btn.Flex(1)
 }
 
 // Key sets the reconciliation key of this view among its siblings.

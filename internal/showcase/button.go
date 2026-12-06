@@ -8,46 +8,40 @@ import (
 )
 
 func init() {
-	register(Demo{Name: "button", Group: "basic", Title: "Button", Summary: "Runs a closure when the user taps, clicks or presses it.", Width: 720, Height: 200}, buttonDemo)
+	register(Demo{Name: "button", Group: "basic", Title: "Button", Summary: "Runs a closure when the user taps, clicks or presses it.", Width: 720, Height: 240}, buttonDemo)
 }
 
 func buttonDemo(ctx *gift.Context) gift.View {
 	// snippet:begin
 	saves := ctx.State("saves", 0)
-	pad := geom.Insets{Top: 8, Right: 16, Bottom: 8, Left: 16}
 
-	// A filled primary button. A button with its own background keeps it on
-	// hover; the pressed face is declared, and Lift adds the press feedback.
-	accent := ui.ButtonStyle{Background: ui.ColorAccent, CornerRadius: 10}
-	pressed := ui.ButtonStyle{Background: ui.Fade(ui.ColorAccent, 0.8), CornerRadius: 10}
-	save := ui.Button(ui.Text("Save").Foreground(ui.ColorOnAccent), func() {
-		saves.Set(saves.Get() + 1)
-	}).Style(accent).PressedStyle(pressed).Lift(true)
+	// The variants: what a screen is for, what stands beside it, and a
+	// link-like action. Their height is the control size alone, so a row of
+	// them lines up whatever each one asks of the eye.
+	save := ui.Button(ui.Text("Save"), func() { saves.Set(saves.Get() + 1) }).
+		Variant(ui.ButtonProminent)
+	cancel := ui.Button(ui.Text("Cancel"), func() {}).Variant(ui.ButtonTinted)
+	remove := ui.Button(ui.Text("Delete"), func() {}).
+		Variant(ui.ButtonProminent).Tint(ui.ColorDanger)
+	more := ui.Button(ui.Text("More"), func() {}).Variant(ui.ButtonPlain)
 
-	// The label is any view: an icon next to text.
-	download := ui.Button(ui.HStack(
-		ui.Icon(outline.Download).Size(16),
-		ui.Text("Download"),
-	).Gap(6).Align(geom.Center), func() {}).CornerRadius(10)
+	// An icon alone needs an accessible name; a variant colours it.
+	favorite := ui.Button(ui.Icon(outline.Heart), func() {}).
+		Variant(ui.ButtonTinted).Frame(ui.ControlRegular.Height(), ui.ControlRegular.Height()).
+		Padding(0).Label("Add to favorites")
 
-	// The default face with a red label for a destructive command.
-	remove := ui.Button(ui.Text("Delete").Foreground(ui.ColorDanger), func() {}).
-		CornerRadius(10)
+	// A large button, for the one task of a screen.
+	start := ui.Button(ui.HStack(ui.Icon(outline.Download), ui.Text("Download")).Gap(8).Align(geom.Center), func() {}).
+		Variant(ui.ButtonProminent).ControlSize(ui.ControlLarge)
 
-	// An icon alone needs an accessible name.
-	favorite := ui.Button(ui.Icon(outline.Heart).Size(18), func() {}).
-		CornerRadius(10).Padding(10).Label("Add to favorites")
+	// The face ui.Button has without a variant, and a disabled one.
+	plain := ui.Button(ui.Text("Automatic"), func() {}).CornerRadius(10).
+		PaddingInsets(geom.Insets{Top: 8, Right: 16, Bottom: 8, Left: 16}).MinHeight(ui.ControlHitTarget)
+	disabled := ui.Button(ui.Text("Disabled"), func() {}).Variant(ui.ButtonProminent).Disabled(true)
 
-	// Disabled dims the box; the label is yours to dim.
-	disabled := ui.Button(ui.Text("Disabled").Foreground(ui.ColorSecondaryLabel), func() {}).
-		CornerRadius(10).Disabled(true)
-
-	return ui.HStack(
-		save.PaddingInsets(pad).MinHeight(ui.ControlHitTarget),
-		download.PaddingInsets(pad).MinHeight(ui.ControlHitTarget),
-		remove.PaddingInsets(pad).MinHeight(ui.ControlHitTarget),
-		favorite.MinWidth(ui.ControlHitTarget).MinHeight(ui.ControlHitTarget),
-		disabled.PaddingInsets(pad).MinHeight(ui.ControlHitTarget),
-	).Gap(12).Align(geom.Center)
+	return ui.VStack(
+		ui.HStack(save, cancel, remove, more, favorite).Gap(12).Align(geom.Center),
+		ui.HStack(start, plain, disabled).Gap(12).Align(geom.Center),
+	).Gap(16).Align(geom.Center)
 	// snippet:end
 }

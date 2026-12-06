@@ -125,12 +125,12 @@ func (k *Kiosk) pinSetup(ctx *gift.Context, done func(pin string)) gift.View {
 			message.Set(k.tr(txtPINMismatch))
 		}
 	}
-	options := ui.Button(ui.Text(k.trv(txtUseDigits, i18n.Int("n", 10-digits))).FontSize(15).Foreground(ui.ColorAccent),
+	options := ui.Button(ui.Text(k.trv(txtUseDigits, i18n.Int("n", 10-digits))).FontSize(15),
 		func() {
 			six.Set(!six.Get())
 			entered.Set("")
 			first.Set("")
-		}).Background(ui.ColorClear).Border(ui.Border{}).Key("kiosk.pin.options")
+		}).Variant(ui.ButtonPlain).Key("kiosk.pin.options")
 	return ui.ZStack(
 		fill{k.pinScreen(title, message.Get(), digits, len(entered.Get()), type_,
 			func() { entered.Set(dropLast(entered.Get())) }, func() { done("") })},
@@ -179,8 +179,7 @@ func (k *Kiosk) pinScreen(title, message string, digits, filled int, type_ func(
 		rows = append(rows, ui.HStack(ks...).Gap(24))
 	}
 	plain := func(key, label string, fn func()) gift.View {
-		return ui.Button(ui.Text(label).FontSize(17).Foreground(ui.ColorAccent), fn).Frame(72, 72).
-			Background(ui.ColorClear).Border(ui.Border{}).Key("kiosk.pin." + key)
+		return ui.Button(ui.Text(label), fn).Variant(ui.ButtonPlain).Frame(72, 72).Padding(0).Key("kiosk.pin." + key)
 	}
 	rows = append(rows, ui.HStack(plain("cancel", k.tr(txtCancel), cancel), digit('0'), plain("delete", k.tr(txtDelete), del)).Gap(24))
 	msg := ui.Text(message).FontSize(14).Foreground(ui.ColorDanger).Key("kiosk.pin.message")

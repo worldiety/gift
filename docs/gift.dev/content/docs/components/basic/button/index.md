@@ -39,9 +39,45 @@ ui.Button(ui.Icon(outline.Cog).Size(18), openSettings).
 	Label("Settings")
 ```
 
+### Variants and sizes
+
+Most buttons of an application are one of three kinds, and `Variant` gives a button the look of one, as SwiftUI's
+button styles do. A variant is a capsule, its radius half its height:
+
+| Variant | Look | For |
+|---|---|---|
+| `ui.ButtonProminent` | filled with the tint, a sheen and a soft shadow, label in `ColorOnAccent`, semibold | the action a screen is for |
+| `ui.ButtonTinted` | a wash of the tint, label in the tint, semibold | Cancel, Back, an action beside the prominent one |
+| `ui.ButtonPlain` | the label in the tint, a wash only while pressed | a link-like action at the edge of a form |
+
+`Tint` sets the colour a variant is made of, `ui.ColorAccent` unless set; `ui.ColorDanger` for an action that
+destroys something. `ControlSize` sets the size, and the height of a button follows its size alone, never its
+variant:
+
+| Size | Height | Label |
+|---|---|---|
+| `ui.ControlRegular` (default) | 44, `ui.ControlHitTarget` | 17 |
+| `ui.ControlLarge` | 52 | 17 |
+| `ui.ControlExtraLarge` | 64 | 20 |
+
+So a dialog that puts Cancel beside Delete gets two buttons of one height without either knowing the other:
+
+```go
+ui.HStack(
+	ui.Button(ui.Text("Cancel"), cancel).Variant(ui.ButtonTinted).Flex(1),
+	ui.Button(ui.Text("Delete"), del).Variant(ui.ButtonProminent).Tint(ui.ColorDanger).Flex(1),
+).Gap(12)
+```
+
+A variant colours a label that is a `Text`, an `Icon` or a stack of them, where the label has no colour, size or font
+of its own; what you set on the label, or on the button, wins. There is no size below the regular one: the regular
+height is the floor of a finger. The alerts of gift use the variants too. A capsule costs the renderer what any
+rounded rectangle costs: one quad whose corners the shape shader rounds, and the shadow of a prominent button is a
+second quad in the same batch, blurred analytically.
+
 ### Size
 
-The label decides the size, and the padding grows it. The default padding is 6 points at the top and bottom and 12
+Without a variant, the label decides the size, and the padding grows it. The default padding is 6 points at the top and bottom and 12
 at the sides; `Padding` and `PaddingInsets` replace it. `Frame` and the `Min…`/`Max…` modifiers override the
 measured size. A button does not enforce a minimum hit area. For touch screens add
 `MinHeight(ui.ControlHitTarget)`, which is 44 points, as the demo does.

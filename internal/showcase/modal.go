@@ -26,7 +26,7 @@ func modalDemo(ctx *gift.Context) gift.View {
 				ui.Row("Notes.txt").Icon(outline.File).Value("12 KB"),
 			),
 		).Padding(0),
-		ui.Button(ui.Text("Clear downloads"), func() { open.Set(true) }).CornerRadius(10),
+		ui.Button(ui.Text("Clear downloads"), func() { open.Set(true) }).Variant(ui.ButtonTinted),
 		ui.Spacer(),
 	).Gap(16).Padding(24)
 
@@ -38,9 +38,9 @@ func modalDemo(ctx *gift.Context) gift.View {
 			FontSize(14).Foreground(ui.ColorSecondaryLabel),
 		ui.HStack(
 			ui.Button(ui.Text("Cancel"), func() { open.Set(false) }).
-				CornerRadius(10).MinHeight(ui.ControlHitTarget).Flex(1),
-			ui.Button(ui.Text("Clear").Foreground(ui.ColorDanger), func() { open.Set(false) }).
-				CornerRadius(10).MinHeight(ui.ControlHitTarget).Flex(1),
+				Variant(ui.ButtonTinted).Tint(ui.ColorLabel).Flex(1),
+			ui.Button(ui.Text("Clear"), func() { open.Set(false) }).
+				Variant(ui.ButtonProminent).Tint(ui.ColorDanger).Flex(1),
 		).Gap(8),
 	).Gap(10).Align(geom.Center).Padding(20).
 		Frame(300, geom.Unbounded()).

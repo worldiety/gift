@@ -55,18 +55,18 @@ unless you pass a function to `ModalView.OnDismiss`. The same holds for Android'
 without `OnDismiss` they do nothing while the alert is up, so back neither pops the screen behind it nor leaves the
 application. Pass the cancel button's function to `OnDismiss` to let back cancel.
 
-**The roles set the color.** All three constructors take a title and a function. They differ only in the color
-of the title:
+**The roles set the look.** All three constructors take a title and a function. They differ only in the
+[button variant](../../basic/button/#variants-and-sizes) and its tint, as the alerts of iOS 26 do:
 
-| Constructor        | Color         | Use for                                              |
-|--------------------|---------------|------------------------------------------------------|
-| `AlertAction`      | `ColorAccent` | the ordinary choice, such as "Save" or "OK"          |
-| `AlertCancel`      | `ColorLabel`  | the choice that backs out, such as "Cancel"          |
-| `AlertDestructive` | `ColorDanger` | the choice that destroys something, such as "Delete" |
+| Constructor        | Look                                    | Use for                                              |
+|--------------------|-----------------------------------------|------------------------------------------------------|
+| `AlertAction`      | prominent, filled with `ColorAccent`    | the ordinary choice, such as "Save" or "OK"          |
+| `AlertCancel`      | tinted, a wash of `ColorLabel`          | the choice that backs out, such as "Cancel"          |
+| `AlertDestructive` | prominent, filled with `ColorDanger`    | the choice that destroys something, such as "Delete" |
 
-The buttons are laid out in one row in the order you pass them, and share its width equally. Each one is at
-least `ui.ControlHitTarget` tall and wide, and its title is its accessible name. The row never wraps into a
-column: keep the titles to a word or two, and use at most three buttons.
+The buttons are capsules in the order you pass them: two share one row equally, three or more stand one under
+the other at the width of the card, as on iOS. Each one is `ui.ControlRegular` tall, 44 points, whatever its role,
+and its title is its accessible name. Keep the titles to a word or two.
 
 **The card has a fixed size.** The card is 320 logical pixels wide, whatever the window size, and as tall as its
 content. The title and the message are centered; the message wraps. The colors are semantic: `ColorSurface` for

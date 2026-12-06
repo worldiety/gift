@@ -33,7 +33,7 @@ const (
 // percent while pressed, lights up under the finger, and springs back on
 // release. The default is off, because it moves the button's picture, and a
 // row in a list should not.
-func (b ButtonView) Lift(v bool) ButtonView { b.lift = v; return b }
+func (b ButtonView) Lift(v bool) ButtonView { b.lift, b.hasLift = v, true; return b }
 
 // liftTo starts the lift towards v, 1 pressed and 0 released.
 func (n *buttonNode) liftTo(ctx *gift.EventContext, e gift.Event, v float32) {

@@ -212,7 +212,11 @@ type ButtonView struct {
 	hasFocusRing                           bool
 	disabled                               bool
 	hasPadding                             bool
-	lift                                   bool
+	lift, hasLift                          bool
+	// variant, size and tint are the look of [ButtonView.Variant].
+	variant ButtonVariant
+	size    ControlSize
+	tint    Color
 }
 
 // Button returns a button showing label and calling action when it is
@@ -238,7 +242,12 @@ func (b ButtonView) ViewType() gift.TypeID { return buttonType }
 
 // Build implements gift.View.
 func (b ButtonView) Build(*gift.BuildContext) gift.Element {
+	capsule := false
+	if b.variant != ButtonAutomatic {
+		b, capsule = b.withVariant()
+	}
 	n := &buttonNode{
+		capsule:  capsule,
 		fr:       b.frame,
 		align:    geom.Alignment{X: 0.5, Y: 0.5},
 		action:   b.action,
@@ -347,9 +356,12 @@ func (b ButtonView) stateStyle(declared bool, s ButtonStyle, face Color, normal 
 // retained node and are read through [gift.PaintContext.Interaction], which is
 // what makes them survive a rebuild and, much more importantly, not cause one.
 type buttonNode struct {
-	fr    frameSpec
-	pad   geom.Insets
-	align geom.Alignment
+	fr frameSpec
+	// capsule rounds the box by half its shorter edge, whatever its size;
+	// see [ButtonVariant].
+	capsule bool
+	pad     geom.Insets
+	align   geom.Alignment
 
 	normal, hover, pressed, disabledStyle ButtonStyle
 	focusRing                             Border
@@ -428,6 +440,9 @@ func (n *buttonNode) Paint(ctx *gift.PaintContext) {
 	ia := ctx.Interaction()
 	st := n.styleFor(ia)
 	b := ctx.Bounds()
+	if n.capsule {
+		st.radius = min(b.Width(), b.Height()) / 2
+	}
 	var lift float32
 	if n.lift {
 		lift = liftPhase(ctx.ControlState(), ctx.Now())
