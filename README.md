@@ -31,6 +31,17 @@ on-screen keyboard and switchable light/dark themes.
 | ![Virtualized gallery with generated sample images in a masonry layout](docs/screenshots/gallery.png) | ![Experimental glass panel over colored tiles and cards with shadows](docs/screenshots/effects.png) |
 | Masonry/justified layouts, selection, file/HTTP sources and a thumbnail cache. The red tile demonstrates a loading error. | Shadows, rounded shapes and experimental glass with adjustable quality. |
 
+## Featured Apps
+
+**[eventprint](https://github.com/torbenschinke/eventprint):** a photo
+printer for the home and a photo booth for parties, on a Raspberry Pi 5 with a
+touchscreen and a Citizen CZ-01. It runs in gift's kiosk frame (see
+[Kiosks and Raspberry Pi](docs/gift.dev/content/docs/concepts/kiosks.md)),
+speaks German and English, and is installed and kept up to date by
+[`kiosk-installer`](cmd/kiosk-installer/main.go).
+
+<a href="https://github.com/torbenschinke/eventprint"><img src="https://raw.githubusercontent.com/torbenschinke/eventprint/master/docs/screenshots/light-home.jpg" alt="eventprint's home screen on a Raspberry Pi: inbox, printer and upload widgets above a dock" width="780"></a>
+
 ## Try It
 
 Requires **Go 1.27** and a graphical session with GPU support. The examples
