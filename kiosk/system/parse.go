@@ -199,6 +199,7 @@ func parseAptSimulation(s string) []Package {
 // phase is in percent, and what happens.
 type aptStatus struct {
 	phase   string
+	pkg     string
 	percent float64
 	desc    string
 	err     bool
@@ -217,11 +218,24 @@ func parseAptStatus(line string) (aptStatus, bool) {
 	}
 	switch f[0] {
 	case "dlstatus", "pmstatus":
-		return aptStatus{phase: f[0], percent: pct, desc: f[3]}, true
+		st := aptStatus{phase: f[0], percent: pct, desc: f[3]}
+		if f[0] == "pmstatus" {
+			st.pkg = f[1]
+		}
+		return st, true
 	case "pmerror":
 		return aptStatus{phase: f[0], percent: pct, desc: f[1] + ": " + f[3], err: true}, true
 	}
 	return aptStatus{}, false
+}
+
+// progress is s as a [Progress].
+func (s aptStatus) progress() Progress {
+	p := Progress{Fraction: s.fraction(), Status: s.desc, Phase: Downloading}
+	if s.phase == "pmstatus" {
+		p.Phase, p.Package = Installing, s.pkg
+	}
+	return p
 }
 
 // fraction is how far an installation is, downloading taking the first

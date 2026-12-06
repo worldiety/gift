@@ -7045,6 +7045,92 @@ Einstellungen des Kiosks:
   oeffnet, wie eventprint, ruft es selbst zuerst auf). Was das System
   haelt, bleibt: Netzwerke, Name, Uhr.
 
+## 56. Button-Varianten und Steuerelementgroessen
+
+Zwei Knoepfe nebeneinander mit verschiedenen Hoehen sehen kaputt aus; SwiftUI
+laesst es gar nicht erst zu. Darum zwei unabhaengige Werte am `ui.Button`:
+
+- `Variant`: `ButtonProminent` (gefuellte Kapsel in der Toenung mit Glanz,
+  weichem Schatten und Lift, Beschriftung `ColorOnAccent`, halbfett),
+  `ButtonTinted` (Kapsel in einem Hauch der Toenung, Beschriftung in der
+  Toenung), `ButtonPlain` (nur die Beschriftung, Hauch beim Druecken).
+  `ButtonAutomatic` ist der bisherige Knopf und bleibt der Standard von
+  `ui.Button`, damit kein bestehender Aufruf sein Aussehen aendert.
+- `ControlSize`: `ControlRegular` 44 (= `ControlHitTarget`), `ControlLarge`
+  52, `ControlExtraLarge` 64; Schrift 17, 17, 20. Keine Groesse darunter:
+  44 ist die Untergrenze eines Fingers.
+- Die Hoehe haengt allein an der Groesse, nie an der Variante. Das war der
+  Fehler in eventprint (hervorgehoben 52 neben getoent 44).
+- `Tint` setzt die Farbe der Variante, sonst `ColorAccent`.
+- Die Variante faerbt eine Beschriftung aus `Text`, `Icon` oder einem Stapel
+  davon, solange sie keine eigene Farbe, Groesse oder Schrift hat. Das ist eine
+  bewusste, eng begrenzte Ausnahme von "Styling endet an der View-Grenze",
+  wie SwiftUIs foregroundStyle ueber die Umgebung. Was der Aufrufer am Knopf
+  oder an der Beschriftung setzt, gewinnt.
+- Kapsel heisst: Radius = halbe kuerzere Kante, zur Malzeit, also auch bei
+  zweizeiliger Beschriftung. Kosten: ein Quad wie jedes abgerundete
+  Rechteck, der Schatten ein zweites im selben Batch, analytisch
+  weichgezeichnet. Kein Performanceproblem.
+- `ui.Alert` nutzt die Varianten: Abbrechen getoent in `ColorLabel`, die
+  Aktion hervorgehoben, Zerstoerendes hervorgehoben in `ColorDanger`.
+
+## 57. Sprache des Geraets und Texte von gift
+
+- `ui.SetLanguage(app, tag)`: die dauerhafte Sprache des Geraets, prozessweit
+  wie das Thema. Ihr folgen gifts eigene Texte (Dateiauswahl, Monatsnamen,
+  Tastaturbeschriftungen, Bedienhilfen, Diagramme, Videoplayer, Kiosk) und
+  das Standardlayout der Bildschirmtastatur, wenn
+  `KeyboardLanguages.Default` leer ist. Ohne Aufruf spricht gift Englisch,
+  damit Tests nicht von `LANG` abhaengen.
+- Davon unabhaengig bleibt die Sprache eines Besuchs (`SetKeyboardHint`,
+  Wahl mit der Sprachtaste, `IdleReset`, `ResetKeyboard`), wie in Abschnitt
+  zur Tastatur beschlossen.
+- Alle Texte sind Ressourcen von github.com/worldiety/i18n in `i18n.Default`
+  unter `gift.<paket>.`, Englisch und Deutsch. Das Englische ist
+  byte-gleich geblieben. `ui.Texts()` liefert das Buendel, `ui.MonthName` und
+  `ui.WeekdayName` die Namen. Fehler aus `kiosk/system`, die eine Person
+  beheben kann, sind `system.Problem` mit Art und Wert statt englischer
+  Saetze; der Fortschritt einer Installation hat eine `Phase`.
+- Die Wetter-Quelle (DWD) bekommt ihre Zuschreibung lokalisiert ueber
+  `ProviderInfo.LocalAttribution`, damit das Datenpaket kein ui importiert.
+
+## 58. Einrichtung im Kiosk
+
+- Beim ersten Start zeigt der Kiosk vor allem anderen eine Einrichtung wie
+  das "Hallo" des iPad: standardmaessig nur die Sprachwahl
+  (`Config.Languages`, sonst Deutsch und Englisch, jede in ihrem eigenen
+  Namen). Die Wahl gilt sofort und bleibt in `DataDir`
+  (`kiosk.json`: `language`, `setUp`); eine Werkseinstellung fragt wieder.
+- Ein Programm bringt eigene Schritte (`Config.Setup.Steps`),
+  `kiosk.LanguageStep()` darunter, und `Kiosk.SetupScreen` fuer das gleiche
+  Layout. `Config.Setup.Off` laesst sie weg (Tests).
+- Allgemein → Sprache aendert die Sprache spaeter. `Config.Language` ist nur
+  noch die Sprache vor der ersten Wahl.
+- Die gewaehlte Sprache steht auch in `/etc/<name>/kiosk.conf`
+  (`language=`), damit der Installer sie spricht.
+
+## 59. Installer-Hintergrund, Startbild und Drehung ab dem Booten
+
+- Ohne Hintergrund in `install.yml` legt die Installation gifts eigenen an:
+  `system.DefaultBackground`, eine dunkle Nacht mit vier weichen Lichtern,
+  gezeichnet (nicht ausgeliefert), fuer jeden Bildschirm hoch und quer.
+- Waehrend des Updates schreibt die Unit ihre Phase nach
+  `/run/gift-kiosk-installer/status.json`; der Starter in der Sitzung
+  zeichnet sie im unteren Drittel des Hintergrunds (Inter aus
+  `font/inter/ttf`, ohne ui) und tauscht swaybg-Instanzen ohne Flackern.
+  Sprache: die des Kiosks, sonst die des Systems (`system.Locale`).
+- Startbild: ein Plymouth-Theme `gift-kiosk` mit dem Hintergrund (Fuellen
+  wie swaybg), `plymouth-set-default-theme -R` nur bei Aenderung.
+- Drehung ab dem Booten: der Kiosk selbst, nicht der Installer allein,
+  weil die Einstellungen die Drehung aendern. Auf dem Raspberry Pi kommt
+  `video=<Ausgang>:panel_orientation=<o>` in `cmdline.txt`
+  (Transform 90 = left_side_up, 180 = upside_down, 270 = right_side_up).
+  Gemessen auf dem Pi 5 mit DSI-Panel: Kernel setzt die Ausrichtung, fbcon
+  dreht (`rotate=3`), Plymouth und die Sitzung landen im nativen Puffer
+  gleich herum; wlroots dreht nicht doppelt. Eine fremde `video=`-Option
+  fuer denselben Ausgang bleibt unangetastet. `uninstall` macht beides
+  rueckgaengig.
+
 ## Vorgemerkt: Fokusring als Halo ausserhalb
 
 Zur spaeteren Diskussion (31.10.2026). Der Fokusring sitzt heute innerhalb

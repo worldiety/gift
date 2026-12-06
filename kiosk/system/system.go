@@ -310,11 +310,30 @@ const (
 
 // Progress is how far an installation is.
 type Progress struct {
-	// Fraction is from 0 to 1, Status says what happens, such as
-	// "Unpacking libc6".
+	// Fraction is from 0 to 1, Status says what happens in the words of the
+	// package manager, such as "Unpacking libc6".
 	Fraction float64
 	Status   string
+	// Phase is what happens as a user interface says it in its language,
+	// and Package the package it happens to, where the phase names one.
+	Phase   Phase
+	Package string
 }
+
+// Phase is the phase of an installation; see [Progress].
+type Phase uint8
+
+// The phases of [Progress].
+const (
+	// Working is a step the package manager names only in Status.
+	Working Phase = iota
+	// Downloading fetches the packages.
+	Downloading
+	// Installing unpacks and sets up Package.
+	Installing
+	// Finished is the end.
+	Finished
+)
 
 // Release is the next release of the operating system.
 type Release struct {

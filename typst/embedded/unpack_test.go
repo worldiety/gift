@@ -59,7 +59,7 @@ func TestTheEmbeddedLibrarySetsAPage(t *testing.T) {
 	}
 	defer e.Close()
 	t.Logf("loaded %s", typst.Version())
-	data, err := os.ReadFile(filepath.Join("..", "..", "font", "inter", "Inter-Regular.ttf"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "font", "inter", "ttf", "Inter-Regular.ttf"))
 	if err != nil {
 		t.Fatal(err)
 	}

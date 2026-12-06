@@ -27,12 +27,20 @@ type Config struct {
 	// Title is the name of the device as the settings show it, Name if
 	// empty, and Version the version of the program.
 	Title, Version string
-	// Language is the language of the kiosk; the zero value takes that of
-	// the locale of the system, and English where the kiosk has no texts
-	// in it. See [Kiosk.Bundle] for the texts of the program. The on-screen
-	// keyboard starts with the layout of this language, or of the system's,
-	// without the fallback to English; see [ui.KeyboardLanguages].
+	// Language is the language a new device speaks until its setup or its
+	// settings choose one, and the one the setup offers first; the zero
+	// value takes that of the locale of the system. What the device chose
+	// is kept in DataDir and wins over it. The language is that of gift as
+	// a whole, see [ui.SetLanguage]: the kiosk, gift's own texts and the
+	// layout the on-screen keyboard starts with. See [Kiosk.Language] and
+	// [Kiosk.Bundle] for the texts of the program.
 	Language language.Tag
+	// Languages are the languages the setup and the settings offer, in this
+	// order; German and English if empty.
+	Languages []language.Tag
+	// Setup is what the device asks at its first start, before anything
+	// else; see [Setup].
+	Setup Setup
 
 	// Home is the home screen: the program's own view on the wallpaper,
 	// between the status bar and the dock, where iPadOS has its grid of
@@ -178,7 +186,10 @@ const RegularWidth = 680
 // App is an app of the program: an icon in the dock that opens its view
 // over the home screen.
 type App struct {
-	// Title names the app under its icon; Icon and Tint draw the icon.
+	// Title names the app under its icon; Icon and Tint draw the icon. A
+	// title that is the handle of an i18n text, txtPhotos.String() say,
+	// follows the language of the device; so do the titles of a [Page], a
+	// [Control] and [GuidedAccess.End] and the text of a [StatusItem].
 	Title string
 	Icon  ui.Symbol
 	Tint  ui.Color
@@ -265,7 +276,9 @@ type Kiosk struct {
 
 	store *store
 
-	// lang is the language of the kiosk and bundle its texts.
+	// want is the language of the device as it was chosen, lang the one of
+	// it the kiosk has texts in, and bundle its texts.
+	want   language.Tag
 	lang   language.Tag
 	bundle *i18n.Bundle
 
@@ -279,6 +292,10 @@ type Kiosk struct {
 	// scaled is set when Run gave the screen the density of the panel or of
 	// the settings, so that the settings change it while it runs.
 	scaled bool
+
+	// setup is the step of the setup shown, -1 once it is done; nil until
+	// the first build.
+	setup *gift.State[int]
 }
 
 // Appearance is how the kiosk looks, as its settings chose it.
@@ -412,9 +429,13 @@ func New(cfg Config) (*Kiosk, error) {
 	if _, err := ResetIfRequested(cfg.DataDir); err != nil {
 		return nil, fmt.Errorf("kiosk: factory reset: %w", err)
 	}
+	if len(cfg.Languages) == 0 {
+		cfg.Languages = []language.Tag{language.German, language.English}
+	}
 	k := &Kiosk{cfg: cfg, sys: cfg.System}
 	k.store = openStore(filepath.Join(cfg.DataDir, "kiosk.json"))
-	k.lang = languageOf(cfg.Language)
+	k.want = k.deviceLanguage()
+	k.lang = matchLanguage(k.want)
 	b, ok := i18n.Default.MatchBundle(k.lang)
 	if !ok {
 		return nil, fmt.Errorf("kiosk: no texts in %v", k.lang)
@@ -443,6 +464,8 @@ func (k *Kiosk) Config() Config { return k.cfg }
 // the results of its background work to the user interface. [Run] does it;
 // a program or a test that makes the app itself calls it once.
 func (k *Kiosk) Attach(app *gift.App) {
+	// The language of the device is gift's as a whole; see ui.SetLanguage.
+	ui.SetLanguage(nil, k.want)
 	k.mu.Lock()
 	k.app = app
 	pending := k.pending
@@ -703,6 +726,12 @@ func (k *Kiosk) errText(err error) string {
 		return k.tr(txtNeedsAdmin)
 	case errors.As(err, &fe):
 		return k.trv(fe.text, i18n.String("value", fe.value))
+	}
+	var p *system.Problem
+	if errors.As(err, &p) {
+		if h, ok := problemTexts[p.Kind]; ok {
+			return k.trv(h, i18n.String("value", p.Value), i18n.String("other", p.Other))
+		}
 	}
 	return err.Error()
 }

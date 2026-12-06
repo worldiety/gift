@@ -149,6 +149,8 @@ func cmdUpdate(args []string) error {
 	// fail the unit: the session's launcher starts the program either way.
 	if err := update(ctx, *restart); err != nil {
 		step("the update failed, the installed program stays: %v", err)
+		st, _ := loadState()
+		report(PhaseFailed, st.Name)
 	}
 	return nil
 }
@@ -159,6 +161,7 @@ func update(ctx context.Context, restart bool) error {
 		return err
 	}
 	prev, _ := loadState()
+	report(PhaseChecking, prev.Name)
 	p, err := detect()
 	if err != nil {
 		return err
@@ -194,6 +197,7 @@ func update(ctx context.Context, restart bool) error {
 		return nil
 	}
 	step("updating from %s to %s", cmpOr(short(prev.Revision), "nothing"), short(rev))
+	report(PhasePreparing, prev.Name)
 	if _, err := gitOut(ctx, "reset", "--hard", "--quiet", rev); err != nil {
 		return err
 	}
@@ -256,16 +260,19 @@ func apply(ctx context.Context, sys system.System, p packager, c Config, prev St
 	}
 	// The packages of the kiosk too, in case one was removed since.
 	step("installing the packages of %s", specFile)
+	report(PhasePackages, spec.Name)
 	if err := p.install(ctx, slices.Concat(basePackages, spec.Packages[p.name()])); err != nil {
 		return State{}, err
 	}
 	step("building %s at %s (minutes on a Raspberry Pi)", c.Package, short(rev))
+	report(PhaseBuilding, spec.Name)
 	program, err := build(ctx, c, spec)
 	if err != nil {
 		return State{}, err
 	}
 	if len(spec.PostScript) > 0 {
 		step("running the post_script of %s", specFile)
+		report(PhaseScript, spec.Name)
 		env := mergeEnv(toolEnv(), []string{
 			"GIFT_KIOSK_NAME=" + spec.Name,
 			"GIFT_KIOSK_PROGRAM=" + program,
@@ -280,6 +287,7 @@ func apply(ctx context.Context, sys system.System, p packager, c Config, prev St
 		removeKiosk(ctx, prev.Name)
 	}
 	step("installing %s as the kiosk", spec.Name)
+	report(PhaseInstalling, spec.Name)
 	err = sys.Install(ctx, system.Installation{
 		Name:        spec.Name,
 		Executable:  program,
@@ -340,21 +348,48 @@ func cmdLaunch(args []string) error {
 		return errors.New("launch needs the program")
 	}
 	program := args[0]
+	name := filepath.Base(program)
+	// The screen says what the update does, on the background; see
+	// screen.go.
+	scr := openScreen(name)
 	// systemctl start waits for the update this start queued, joins it if
 	// it runs and returns at once if it is done.
 	fmt.Println("gift-kiosk-installer: waiting for the update")
 	cmd := exec.Command("systemctl", "start", unitName)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	if err := cmd.Run(); err != nil {
-		fmt.Println("gift-kiosk-installer: the update:", err)
+	done := make(chan error, 1)
+	go func() { done <- cmd.Run() }()
+	tick := time.NewTicker(500 * time.Millisecond)
+wait:
+	for {
+		select {
+		case err := <-done:
+			if err != nil {
+				fmt.Println("gift-kiosk-installer: the update:", err)
+			}
+			break wait
+		case <-tick.C:
+			if st, ok := readStatus(); ok {
+				scr.show(st)
+			}
+		}
+	}
+	tick.Stop()
+	if st, ok := readStatus(); ok && st.Phase == PhaseFailed {
+		// Long enough to be read before the program covers it.
+		scr.show(st)
+		time.Sleep(4 * time.Second)
 	}
 	st, _ := loadState()
 	for i := 0; !fileExists(program); i++ {
 		if i == 0 {
 			fmt.Printf("gift-kiosk-installer: %s is missing; waiting for it\n", program)
+			scr.show(Status{Phase: PhaseWaiting, Name: name})
 		}
 		time.Sleep(10 * time.Second)
 	}
+	scr.show(Status{Phase: PhaseStarting, Name: name})
+	scr.close()
 	argv := slices.Concat(args, st.Args)
 	env := mergeEnv(os.Environ(), envList(st.Env))
 	if st.Name != "" {
@@ -559,6 +594,9 @@ func removeKiosk(ctx context.Context, name string) {
 	os.Remove("/usr/local/bin/" + name)
 	if written(system.TouchRulePath) {
 		os.Remove(system.TouchRulePath)
+	}
+	if err := system.ResetBootLook(ctx); err != nil {
+		note("the start of the device keeps the look of the kiosk: %v", err)
 	}
 }
 

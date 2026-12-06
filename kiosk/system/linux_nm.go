@@ -5,7 +5,6 @@ package system
 import (
 	"context"
 	"encoding/binary"
-	"errors"
 	"fmt"
 	"net/netip"
 	"sort"
@@ -485,7 +484,7 @@ wait:
 	case 7, 8, 9: // no secrets, supplicant disconnected, supplicant config failed
 		return ErrWrongPassword
 	}
-	return errors.New("system: the network could not be joined")
+	return problem(NotJoined)
 }
 
 func (s *linuxSystem) Forget(ctx context.Context, ssid string) error {
@@ -576,7 +575,7 @@ func (s *linuxSystem) connectionOf(ctx context.Context, d device) (dbus.ObjectPa
 		return avail[0], nil
 	}
 	if d.iface.Kind != Ethernet {
-		return "", fmt.Errorf("system: %s has no connection to configure; join a network first", d.iface.Device)
+		return "", problem(NoConnection, d.iface.Device)
 	}
 	st := settings{
 		"connection": {

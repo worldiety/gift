@@ -388,7 +388,7 @@ func (k *Kiosk) ccClock(compact bool) gift.View {
 func (k *Kiosk) guidedCenter(ctx *gift.Context, m metrics) gift.View {
 	compact := m.panel == 0
 	rows := k.controlRows(compact, true)
-	end := k.nav.guidedCfg.End
+	end := k.text(k.nav.guidedCfg.End)
 	if end == "" {
 		end = k.tr(txtEndGuidedAccess)
 	}
@@ -431,7 +431,7 @@ func (k *Kiosk) controlRows(compact, guided bool) []gift.View {
 				c.Action(k)
 			}
 		}
-		pair = append(pair, fill{module(ccRow(compact, c.Icon, on, tint, c.Title, value, fmt.Sprintf("control.%d", i), act, nil))})
+		pair = append(pair, fill{module(ccRow(compact, c.Icon, on, tint, k.text(c.Title), value, fmt.Sprintf("control.%d", i), act, nil))})
 		if len(pair) == 2 || j == len(cs)-1 {
 			if len(pair) == 1 {
 				pair = append(pair, fill{ui.Spacer()})

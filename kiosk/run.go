@@ -83,10 +83,11 @@ func Run(cfg Config) error {
 			}
 		}()
 	}
-	// The keyboard starts in the language of the device; a program that
-	// offers its visitors a choice sets the hint with ui.SetKeyboardHint, and
-	// one that wants other layouts calls ui.SetKeyboardLanguages from Start.
-	ui.SetKeyboardLanguages(nil, ui.KeyboardLanguages{Default: keyboardLanguage(cfg.Language)})
+	// The keyboard starts in the language of the device, which Attach puts
+	// in force; a program that offers its visitors a choice sets the hint
+	// with ui.SetKeyboardHint, and one that wants other layouts calls
+	// ui.SetKeyboardLanguages from Start.
+	ui.SetKeyboardLanguages(nil, ui.KeyboardLanguages{})
 	app := gift.New(gift.Options{Root: k.View})
 	k.Attach(app)
 	k.applyAppearance()

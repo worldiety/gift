@@ -38,6 +38,11 @@ type storeData struct {
 	// Scale is the density the settings chose for the screen, 0 for the
 	// one that suits the panel; see densityFor.
 	Scale float64 `json:"scale,omitempty"`
+	// Language is the language of the device as the setup or the settings
+	// chose it, a BCP 47 tag, empty before either did.
+	Language string `json:"language,omitempty"`
+	// SetUp is set once the setup of the device is done.
+	SetUp bool `json:"setUp,omitempty"`
 }
 
 // glassPref is how glass looks: tint from 0, clear, to 1, tinted, and
@@ -277,5 +282,31 @@ func (s *store) setAppearance(a string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.data.Appearance = a
+	return s.save()
+}
+
+func (s *store) language() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.data.Language
+}
+
+func (s *store) setLanguage(tag string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.data.Language = tag
+	return s.save()
+}
+
+func (s *store) setUp() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.data.SetUp
+}
+
+func (s *store) finishSetup() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.data.SetUp = true
 	return s.save()
 }

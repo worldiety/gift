@@ -87,9 +87,9 @@
 package inter
 
 import (
-	_ "embed"
 	"fmt"
 
+	"github.com/worldiety/gift/font/inter/ttf"
 	"github.com/worldiety/gift/ui"
 )
 
@@ -98,15 +98,11 @@ import (
 // unexplained panic from [ui.MustFont].
 const Family = "Inter"
 
-// The embedded files. go:embed cannot see out of its own directory, so the
-// typeface is copied into this package rather than referenced from elsewhere
-// in the tree; internal/stress/font.go records the same constraint.
-//
-//go:embed Inter-Regular.ttf
-var regularTTF []byte
-
-//go:embed Inter-Bold.ttf
-var boldTTF []byte
+// The embedded files, in package ttf beside this one, so that a program
+// that draws text without gift can have them without gift's ui. go:embed
+// cannot see out of its own directory; internal/stress/font.go records the
+// same constraint.
+var regularTTF, boldTTF = ttf.Regular, ttf.Bold
 
 func init() {
 	ui.RegisterFont(Family, ui.WeightRegular, ui.StyleNormal, mustLoad("Inter-Regular.ttf", regularTTF))

@@ -178,3 +178,19 @@ func startRotation(o Orientation, screens []screen) (Rotation, bool) {
 	}
 	return Rotate0, false
 }
+
+// ScreenSize returns the size in pixels of the screen of the kiosk name as
+// its program sees it, turned as its settings turn it, from what the kiosk
+// wrote and the screens the kernel reports; zeros where it knows none. It
+// does not ask the compositor, which may not have turned the screen yet.
+func ScreenSize(name string) (w, h int) {
+	conf := map[string]string{}
+	if b, err := os.ReadFile(configDir(name) + "/kiosk.conf"); err == nil {
+		conf = parseKeyFile(string(b))
+	}
+	s := connectedScreens("/sys/class/drm", conf["output"], rotationOf(conf["rotation"]))
+	if len(s) == 0 {
+		return 0, 0
+	}
+	return s[0].w, s[0].h
+}

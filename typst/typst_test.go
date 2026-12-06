@@ -38,7 +38,7 @@ func engine(tb testing.TB) *typst.Engine {
 	}
 	tb.Cleanup(func() { e.Close() })
 	for _, f := range []string{"Inter-Regular.ttf", "Inter-Bold.ttf"} {
-		data, err := os.ReadFile(filepath.Join("..", "font", "inter", f))
+		data, err := os.ReadFile(filepath.Join("..", "font", "inter", "ttf", f))
 		if err != nil {
 			tb.Fatal(err)
 		}

@@ -181,11 +181,11 @@ func (k *Kiosk) dock(ctx *gift.Context, m metrics) gift.View {
 		a := k.dockApp(i)
 		cell := []gift.View{appIcon(a.Icon, a.Tint, m.icon)}
 		if m.label > 0 {
-			cell = append(cell, ui.Text(a.Title).FontSize(12).MaxLines(1).Foreground(ui.ColorLabel))
+			cell = append(cell, ui.Text(k.text(a.Title)).FontSize(12).MaxLines(1).Foreground(ui.ColorLabel))
 		}
 		items = append(items, ui.Button(ui.VStack(cell...).Gap(4).Align(geom.Center), func() { k.Open(i) }).
 			Background(ui.ColorClear).Border(ui.Border{}).Padding(0).Frame(m.cell, m.dockSize(n).H-2*m.pad).
-			Label(a.Title).Key(k.dockKey(i)))
+			Label(k.text(a.Title)).Key(k.dockKey(i)))
 	}
 	border := ui.RGBA(255, 255, 255, 90)
 	if k.Appearance(ctx).ReduceTransparency {
@@ -564,7 +564,7 @@ func (k *Kiosk) statusBar(ctx *gift.Context, m metrics, light bool) gift.View {
 				kids = append(kids, ui.Icon(it.Icon).Size(m.text+1).Foreground(tint))
 			}
 			if it.Text != "" {
-				kids = append(kids, ui.Text(it.Text).FontSize(m.text).Font(bold()).Foreground(fg).MaxLines(1))
+				kids = append(kids, ui.Text(k.text(it.Text)).FontSize(m.text).Font(bold()).Foreground(fg).MaxLines(1))
 			}
 			right = append(right, ui.HStack(kids...).Gap(4).Align(geom.Center))
 		}

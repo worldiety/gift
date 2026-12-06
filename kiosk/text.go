@@ -1,7 +1,7 @@
 package kiosk
 
 import (
-	"os"
+	"github.com/worldiety/gift/kiosk/system"
 	"strings"
 	"time"
 
@@ -96,6 +96,24 @@ func init() {
 		txtMonthsShort[i] = str(key+".short", m[1], m[3])
 	}
 }
+
+// The phases of an installation.
+var (
+	txtDownloading       = str("progress.downloading", "Downloading the updates …", "Updates werden geladen …")
+	txtInstallingPackage = vstr("progress.installing", "Installing {name} …", "{name} wird installiert …")
+	txtFinished          = str("progress.finished", "Done", "Fertig")
+)
+
+// The setup and the language of the device.
+var (
+	txtSetupHello    = str("setup.hello", "Hello", "Hallo")
+	txtSetupLanguage = str("setup.language", "Choose the language of this device.", "Wähle die Sprache dieses Geräts.")
+	txtContinue      = str("continue", "Continue", "Weiter")
+	txtBack          = str("back", "Back", "Zurück")
+	txtLanguage      = str("language", "Language", "Sprache")
+	txtLanguageNote  = str("language.footer", "The language of the settings, of the program where it speaks it, and of the keyboard.",
+		"Die Sprache der Einstellungen, des Programms, soweit es sie spricht, und der Tastatur.")
+)
 
 // The settings: the titles of their pages and what the pages say.
 var (
@@ -330,6 +348,24 @@ var (
 	txtLockedHours = vstr("pin.locked.hours", "Too many failed attempts. Try again in {n} hours.", "Zu viele Fehlversuche. Versuche es in {n} Stunden erneut.")
 )
 
+// problemTexts are the problems of package system as the settings say
+// them; {value} and {other} are those of [system.Problem].
+var problemTexts = map[system.ProblemKind]i18n.VarStrHnd{
+	system.HostnameLength: vstr("problem.hostname-length", "A name has 1 to 63 characters.", "Ein Name hat 1 bis 63 Zeichen."),
+	system.HostnameHyphen: vstr("problem.hostname-hyphen", "A name does not start or end with a hyphen.",
+		"Ein Name beginnt und endet nicht mit einem Bindestrich."),
+	system.HostnameCharacter: vstr("problem.hostname-character", "A name has only letters, digits and hyphens, not “{value}”.",
+		"Ein Name hat nur Buchstaben, Ziffern und Bindestriche, nicht „{value}“."),
+	system.NotIPv4:        txtNotIPv4,
+	system.AddressMissing: vstr("problem.address-missing", "A manual configuration needs an IPv4 address.", "Eine manuelle Konfiguration braucht eine IPv4-Adresse."),
+	system.PrefixLength:   vstr("problem.prefix", "{value} is not a prefix length of IPv4.", "{value} ist keine Präfixlänge von IPv4."),
+	system.RouterNotIPv4:  vstr("problem.router", "The router {value} is not an IPv4 address.", "Der Router {value} ist keine IPv4-Adresse."),
+	system.RouterOutside:  vstr("problem.router-subnet", "The router {value} is not in the subnet {other}.", "Der Router {value} liegt nicht im Subnetz {other}."),
+	system.NotJoined:      vstr("problem.not-joined", "The network could not be joined.", "Die Verbindung mit dem Netzwerk ist fehlgeschlagen."),
+	system.NoConnection: vstr("problem.no-connection", "{value} has no connection to configure; join a network first.",
+		"{value} hat noch keine Verbindung, die sich einrichten ließe; verbinde dich zuerst mit einem Netzwerk."),
+}
+
 // systemTexts are what the system says in English that the settings show.
 var systemTexts = map[string]i18n.StrHnd{
 	"System":    txtSystem,
@@ -342,17 +378,18 @@ var systemTexts = map[string]i18n.StrHnd{
 	"Raspberry Pi OS is upgraded to a new release by installing a new image.": str("release.pi.short",
 		"Raspberry Pi OS is upgraded to a new release by installing a new image.",
 		"Raspberry Pi OS wird durch ein neues Image auf eine neue Version gebracht."),
+	"Upgrading the release": str("release.upgrading", "Upgrading the release", "Version wird aktualisiert"),
+	"do-release-upgrade is not installed (package ubuntu-release-upgrader-core).": str("release.no-tool",
+		"do-release-upgrade is not installed (package ubuntu-release-upgrader-core).",
+		"do-release-upgrade ist nicht installiert (Paket ubuntu-release-upgrader-core)."),
 	"Upgrading the release in place is supported on Ubuntu only.": str("release.ubuntu-only",
 		"Upgrading the release in place is supported on Ubuntu only.",
 		"Ein Versionsupgrade an Ort und Stelle wird nur unter Ubuntu unterstützt."),
 }
 
-// languageOf is the language of the kiosk: that of the configuration, of
-// the locale of the system, or English, as far as there are texts in it.
-func languageOf(want language.Tag) language.Tag {
-	if want == language.Und {
-		want = systemLanguage()
-	}
+// matchLanguage is want as far as there are texts in it, English
+// otherwise.
+func matchLanguage(want language.Tag) language.Tag {
 	if want == language.Und {
 		return language.English
 	}
@@ -364,47 +401,31 @@ func languageOf(want language.Tag) language.Tag {
 	return language.English
 }
 
-// systemLanguage is the language of the locale of the system, or Und.
-func systemLanguage() language.Tag {
-	for _, env := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
-		v := os.Getenv(env)
-		if v == "" || v == "C" || v == "POSIX" {
-			continue
-		}
-		v, _, _ = strings.Cut(v, ".")
-		v, _, _ = strings.Cut(v, "@")
-		if t, err := language.Parse(strings.ReplaceAll(v, "_", "-")); err == nil {
-			return t
-		}
-	}
-	return language.Und
-}
-
-// keyboardLanguage is the language the on-screen keyboard starts in: that of
-// the configuration or of the system, before the fallback to the languages
-// the kiosk has texts in, because a French device wants a French keyboard
-// even where its settings are in English.
-func keyboardLanguage(want language.Tag) string {
-	if want == language.Und {
-		want = systemLanguage()
-	}
-	if want == language.Und {
-		return ""
-	}
-	return want.String()
-}
-
 func hasBundle(t language.Tag) bool {
 	_, ok := i18n.Default.Bundle(t)
 	return ok
 }
 
-// Bundle is the bundle of the language of the kiosk, for the texts of the
-// program in the same language.
+// Bundle is the bundle of the language of the device, for the texts of the
+// program in the same language. It changes with [Kiosk.SetLanguage]; a view
+// that looks its texts up in it at every build follows.
 func (k *Kiosk) Bundle() *i18n.Bundle { return k.bundle }
 
-// Language is the language of the kiosk.
+// Language is the language of the device as the kiosk speaks it: the one
+// chosen, or English where there are no texts in it. See [Kiosk.SetLanguage].
 func (k *Kiosk) Language() language.Tag { return k.lang }
+
+// text is a text the program gave the kiosk, a title or the text of a
+// status item, in the language of the kiosk: a program that wants it to
+// follow the language passes the handle of an i18n text as a string, as
+// i18n's StrHnd.String() writes it, "@123"; anything else is shown as it
+// is. See [App.Title].
+func (k *Kiosk) text(s string) string {
+	if s == "" {
+		return ""
+	}
+	return k.bundle.Resolve(s)
+}
 
 // tr is a text in the language of the kiosk.
 func (k *Kiosk) tr(h i18n.StrHnd) string { return h.Get(k.bundle) }
@@ -416,6 +437,20 @@ func (k *Kiosk) trv(h i18n.VarStrHnd, attrs ...i18n.Attr) string { return h.Get(
 // number is {n}.
 func (k *Kiosk) trn(h i18n.QStrHnd, n int) string {
 	return h.Get(k.bundle, float64(n), i18n.Int("n", n))
+}
+
+// progressText is what an installation does, in the language of the
+// kiosk where the phase says it, else in the words of the package manager.
+func (k *Kiosk) progressText(p system.Progress) string {
+	switch {
+	case p.Phase == system.Downloading:
+		return k.tr(txtDownloading)
+	case p.Phase == system.Installing && p.Package != "":
+		return k.trv(txtInstallingPackage, i18n.String("name", p.Package))
+	case p.Phase == system.Finished:
+		return k.tr(txtFinished)
+	}
+	return k.systemText(p.Status)
 }
 
 // systemText is what the system said, in the language of the kiosk where

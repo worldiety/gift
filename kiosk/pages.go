@@ -186,7 +186,7 @@ func (k *Kiosk) generalPage(ctx *gift.Context, n *navigator, _ string) gift.View
 	if k.cfg.Updates.System || k.cfg.Updates.Distribution || k.cfg.Updates.Release || st.val.Source != nil {
 		rows = append(rows, nav("updates", ""))
 	}
-	rows2 := []gift.View{nav("storage", ""), nav("datetime", ""), nav("startup", "")}
+	rows2 := []gift.View{nav("storage", ""), nav("datetime", ""), nav("language", languageName(k.want)), nav("startup", "")}
 	power := k.sys.Can(system.CanPower)
 	run := func(what string, fn func(context.Context) error) func() {
 		return func() {
@@ -223,6 +223,21 @@ func (k *Kiosk) generalPage(ctx *gift.Context, n *navigator, _ string) gift.View
 			ui.AlertDestructive(k.tr(txtReset), run(k.tr(txtResetting), k.factoryReset))).Key("kiosk.factory-reset.ask")
 	}
 	return ui.Modal(page, alert).Presented(confirm.Get() != "").OnDismiss(func() { confirm.Set("") })
+}
+
+// languagePage chooses the language of the device among those the program
+// offers, each in its own name.
+func (k *Kiosk) languagePage(ctx *gift.Context, n *navigator, _ string) gift.View {
+	rows := make([]gift.View, 0, len(k.cfg.Languages))
+	for _, t := range k.cfg.Languages {
+		tag := t
+		r := ui.Row(languageName(tag)).Key("kiosk.language." + tag.String()).OnTap(func() { k.SetLanguage(tag) })
+		if sameLanguage(tag, k.want) {
+			r = r.Accessory(ui.Icon(outline.Check).Size(18).Foreground(ui.ColorAccent))
+		}
+		rows = append(rows, r)
+	}
+	return scroll(section("", k.tr(txtLanguageNote), rows...))
 }
 
 func (k *Kiosk) storagePage(ctx *gift.Context, n *navigator, _ string) gift.View {

@@ -368,16 +368,25 @@ What a program needs beside its home screen and its apps:
 - `Config.Start` gets the `gift.App` before the window opens, an image pipeline needs it, and `Config.Window`
   adjusts the configuration of the window, with a handler of every tick, say.
 
-### Languages
+### Setup and language
 
-The kiosk speaks English and German, through [`github.com/worldiety/i18n`](https://github.com/worldiety/i18n):
-`Config.Language`, or the language of the locale of the system (`LC_ALL`, `LC_MESSAGES`, `LANG`), or English. Its
-texts are resources in `i18n.Default` under keys that begin with `gift.kiosk.`, so a program adds a language or
-changes a text there, and `Kiosk.Bundle` gives the program the bundle of the same language for its own texts. The
-date in the status bar and in Control Center, sizes and numbers follow the language; what the system reports in
-its own words, a package's status during an update say, stays as the system says it. The on-screen keyboard starts
-with the layout of `Config.Language` or of the locale, without the fallback to English: a French device gets a
-French keyboard even though its settings are in English.
+A new device greets with a setup, as an iPad does with "Hello", before anything else: by default one screen that
+asks for the language, the languages of `Config.Languages` (German and English unless set) each in its own name.
+The choice is the language of the device at once and is kept in the data directory; the device then starts into its
+home screen and does not ask again, until a factory reset. **General → Language** changes it later. A program brings
+its own steps in `Config.Setup.Steps`, with `kiosk.LanguageStep()` among them where it wants that choice;
+`Kiosk.SetupScreen` lays a step out as the kiosk's own are, and `Config.Setup.Off` leaves the setup out.
+
+The language of the device is the language of gift as a whole, `ui.SetLanguage`: the kiosk, gift's own texts —
+the file picker, the names of months, the captions of the on-screen keyboard — and the layout the keyboard starts
+with. They speak English and German, through [`github.com/worldiety/i18n`](https://github.com/worldiety/i18n);
+the texts are resources in `i18n.Default` under keys that begin with `gift.`, so a program adds a language or
+changes a text there, and `Kiosk.Bundle` and `ui.Texts` give it the bundle of the same language for its own texts.
+Before the device chose, it speaks `Config.Language`, or the language of the system's locale, or English. A device
+in a language gift has no texts in, French say, shows English texts and still types on a French keyboard.
+
+The language of a visit is another thing: a program that lets a visitor choose one shows its own texts in it and
+hands it to the keyboard with `ui.SetKeyboardHint`, which ends with the visit, and the device keeps its language.
 
 ### Installation and updates
 
@@ -410,6 +419,17 @@ At every start the kiosk's session shows the background of `install.yml` at once
 packages, builds, runs the `post_script` and installs the new program; only then does the session start the
 program. A failed update, or one without a network, leaves the installed program as it was. The program and the
 installer run as root, without a sandbox.
+
+Meanwhile the lower third of the background says what happens — "Checking for updates …", "Building werkbank.
+This takes a few minutes …", "Starting werkbank …" — in the language the device was set up in, or else in that of
+the system's locale. A program whose `install.yml` names no background gets gift's own: a dark night with soft
+lights in teal, violet, blue and rose, drawn for each screen at its own pixels.
+
+The device looks like the kiosk from the moment it starts. On a system with Plymouth the installer makes the
+background the boot splash (the theme `gift-kiosk`, put into the initramfs), and on a Raspberry Pi the kernel's
+command line gets the turn of the screen as its panel orientation, `video=DSI-2:panel_orientation=left_side_up` say,
+so that the console and the splash are upright from the start. Both follow when **Settings → Display** turns the
+screen, from the next start; `gift-kiosk-installer uninstall` returns them to Raspberry Pi OS's own.
 
 `install.yml` lies beside the main package. Every part of it is optional:
 

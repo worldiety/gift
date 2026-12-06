@@ -154,13 +154,13 @@ func (k *Kiosk) wifiDevice(ctx *gift.Context, n *navigator, device string, ifs *
 			join(system.AccessPoint{SSID: ssid}, s)
 		}).Key("kiosk.wifi.password"),
 		ui.HStack(
-			ui.Button(ui.Text(k.tr(txtCancel)), func() { asking.Set(""); pw.SetText("") }).Key("kiosk.wifi.cancel"),
-			ui.Spacer(),
+			ui.Button(ui.Text(k.tr(txtCancel)), func() { asking.Set(""); pw.SetText("") }).
+				Variant(ui.ButtonTinted).Flex(1).Key("kiosk.wifi.cancel"),
 			ui.Button(ui.Text(k.tr(txtJoin)), func() {
 				asking.Set("")
 				join(system.AccessPoint{SSID: ssid}, pw.Text())
-			}).Key("kiosk.wifi.join"),
-		),
+			}).Variant(ui.ButtonProminent).Flex(1).Key("kiosk.wifi.join"),
+		).Gap(12),
 	).Gap(16).Padding(24).Frame(420, geom.Unbounded()).Background(ui.ColorSurface).CornerRadius(14)
 	return ui.Modal(page, sheet).Presented(ssid != "").OnDismiss(func() { asking.Set("") })
 }
@@ -432,7 +432,7 @@ func parseConfig(manual bool, addr, mask, router, dns string) (system.IPConfig, 
 		c.Router = ra
 	}
 	if err := c.Check(); err != nil {
-		return c, errors.New(strings.TrimPrefix(err.Error(), "system: "))
+		return c, err
 	}
 	return c, nil
 }

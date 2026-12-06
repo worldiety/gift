@@ -2,9 +2,12 @@ package system
 
 import (
 	"fmt"
+	"os"
 	"path"
 	"slices"
 	"strings"
+
+	"golang.org/x/text/language"
 )
 
 // The files of a kiosk, rendered apart from writing them so that they are
@@ -198,4 +201,62 @@ func systemdQuote(s string) string {
 
 func xmlEscape(s string) string {
 	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;").Replace(s)
+}
+
+func rotationOf(s string) Rotation {
+	switch s {
+	case "90":
+		return Rotate90
+	case "180":
+		return Rotate180
+	case "270":
+		return Rotate270
+	}
+	return Rotate0
+}
+
+func renderKeyFile(m map[string]string) string {
+	s := kioskMarker + "\n"
+	for _, k := range []string{"desktop", "output", "rotation", "language"} {
+		if v := m[k]; v != "" {
+			s += k + "=" + v + "\n"
+		}
+	}
+	return s
+}
+
+// SetKioskLanguage keeps tag as the language of the installed kiosk name in
+// its configuration, where the installer reads it to speak it while it
+// brings the kiosk up to date. A kiosk that is not installed, or not as
+// root, has none to keep it in, and this does nothing.
+func SetKioskLanguage(name string, tag language.Tag) error {
+	p := configDir(name) + "/kiosk.conf"
+	b, err := os.ReadFile(p)
+	if err != nil || !strings.HasPrefix(string(b), kioskMarker) {
+		return nil
+	}
+	conf := parseKeyFile(string(b))
+	if conf["language"] == tag.String() {
+		return nil
+	}
+	conf["language"] = tag.String()
+	tmp := p + ".new"
+	if err := os.WriteFile(tmp, []byte(renderKeyFile(conf)), 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, p)
+}
+
+// KioskLanguage returns the language SetKioskLanguage kept for the kiosk
+// name, or [language.Und].
+func KioskLanguage(name string) language.Tag {
+	b, err := os.ReadFile(configDir(name) + "/kiosk.conf")
+	if err != nil {
+		return language.Und
+	}
+	t, err := language.Parse(parseKeyFile(string(b))["language"])
+	if err != nil {
+		return language.Und
+	}
+	return t
 }

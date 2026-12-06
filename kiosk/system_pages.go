@@ -166,7 +166,7 @@ func (k *Kiosk) systemUpdates(ctx *gift.Context, kind system.UpdateKind, ask *gi
 		rows = append(rows, value(plat.Name, plat.Version))
 	}
 	if r := run.Get(); r != nil && !r.done {
-		rows = append(rows, ui.Row(r.progress.Status).Key("kiosk."+key("update.status")),
+		rows = append(rows, ui.Row(k.progressText(r.progress)).Key("kiosk."+key("update.status")),
 			ui.Row("").Accessory(ui.ProgressBar(r.progress.Fraction).Flex(1).Key("kiosk."+key("update.progress"))))
 	} else if p := pkgs.Get(); p != nil && len(*p) > 0 {
 		for _, pk := range *p {

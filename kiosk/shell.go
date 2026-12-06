@@ -68,6 +68,11 @@ func (k *Kiosk) View(ctx *gift.Context) gift.View {
 	if k.cfg.Root != nil {
 		k.cfg.Root(ctx, k)
 	}
+	// A device not set up shows its setup and nothing else.
+	k.setup = ctx.State("kiosk.setup", k.setupStep())
+	if step := ctx.Read(k.setup); step >= 0 {
+		return ui.Window(k.setupView(ctx, step), ui.OnScreenKeyboard()).Align(geom.Bottom)
+	}
 
 	sc := k.cfg.SizeClass
 	if sc == Automatic {
@@ -407,6 +412,8 @@ func (k *Kiosk) page(seg string) (page, bool) {
 		return page{title: k.tr(txtInterface), area: AreaNetwork, view: k.interfacePage}, true
 	case "general":
 		return page{title: k.tr(txtGeneral), icon: outline.Cog, tint: tintGray, view: k.generalPage}, true
+	case "language":
+		return page{title: k.tr(txtLanguage), area: AreaSystem, view: k.languagePage}, true
 	case "updates":
 		return page{title: k.tr(txtSoftwareUpdate), icon: outline.Download, tint: tintGray, area: AreaUpdates, view: k.updatesPage}, true
 	case "storage":
@@ -434,7 +441,7 @@ func (k *Kiosk) page(seg string) (page, bool) {
 			if tint == (ui.Color{}) {
 				tint = tintTeal
 			}
-			return page{title: p.Title, icon: p.Icon, tint: tint, area: area,
+			return page{title: k.text(p.Title), icon: p.Icon, tint: tint, area: area,
 				view: func(ctx *gift.Context, _ *navigator, _ string) gift.View {
 					return scroll(p.View(ctx, k))
 				}}, true

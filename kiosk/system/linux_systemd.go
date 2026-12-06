@@ -124,10 +124,10 @@ func (s *linuxSystem) Install(ctx context.Context, in Installation) error {
 	// The compositor and Xwayland, for Ebiten's X11 window. Raspberry Pi OS
 	// has them; Ubuntu has them in universe.
 	var missing []string
-	tools := map[string]string{"/usr/bin/labwc": "labwc", "/usr/bin/Xwayland": "xwayland", "/usr/bin/wlr-randr": "wlr-randr"}
-	if len(in.Backgrounds) > 0 {
-		tools["/usr/bin/swaybg"] = "swaybg"
-	}
+	// swaybg draws the background, gift's own where the program brings
+	// none.
+	tools := map[string]string{"/usr/bin/labwc": "labwc", "/usr/bin/Xwayland": "xwayland", "/usr/bin/wlr-randr": "wlr-randr",
+		"/usr/bin/swaybg": "swaybg"}
 	for bin, pkg := range tools {
 		if !fileExists(bin) {
 			missing = append(missing, pkg)
@@ -169,6 +169,11 @@ func (s *linuxSystem) Install(ctx context.Context, in Installation) error {
 	if err := copyBackgrounds(in.Backgrounds, backgroundDir(in.Name)); err != nil {
 		return err
 	}
+	if len(in.Backgrounds) == 0 {
+		if err := writeDefaultBackgrounds(backgroundDir(in.Name), connectedScreens("/sys/class/drm", "", Rotate0)); err != nil {
+			return err
+		}
+	}
 	// The shape the program wants, until the settings turned the screen.
 	if conf["rotation"] == "" && output != "" {
 		if r, ok := startRotation(in.Orientation, connectedScreens("/sys/class/drm", output, Rotate0)); ok {
@@ -176,7 +181,8 @@ func (s *linuxSystem) Install(ctx context.Context, in Installation) error {
 		}
 	}
 	rotation := rotationOf(conf["rotation"])
-	background := renderBackground(loadBackgrounds(backgroundDir(in.Name)), connectedScreens("/sys/class/drm", output, rotation))
+	screens := connectedScreens("/sys/class/drm", output, rotation)
+	background := renderBackground(loadBackgrounds(backgroundDir(in.Name)), screens)
 	files := map[string]string{
 		dir + "/kiosk.conf":        renderKeyFile(conf),
 		dir + "/labwc/rc.xml":      renderRCXML(output),
@@ -203,6 +209,14 @@ func (s *linuxSystem) Install(ctx context.Context, in Installation) error {
 		run(ctx, nil, "udevadm", "control", "--reload-rules")
 		run(ctx, nil, "udevadm", "trigger", "--subsystem-match=input", "--action=change")
 	}
+	// The start of the device looks like the kiosk: turned as it, with its
+	// background. A device that cannot is still a kiosk, so this fails
+	// nothing.
+	first := screen{}
+	if len(screens) > 0 {
+		first = screens[0]
+	}
+	setBootLook(ctx, in.Name, output, rotation, first)
 	sd, err := s.systemd()
 	if err != nil {
 		return err
@@ -281,28 +295,6 @@ func panelOutput() string {
 		}
 	}
 	return ""
-}
-
-func renderKeyFile(m map[string]string) string {
-	s := kioskMarker + "\n"
-	for _, k := range []string{"desktop", "output", "rotation"} {
-		if v := m[k]; v != "" {
-			s += k + "=" + v + "\n"
-		}
-	}
-	return s
-}
-
-func rotationOf(s string) Rotation {
-	switch s {
-	case "90":
-		return Rotate90
-	case "180":
-		return Rotate180
-	case "270":
-		return Rotate270
-	}
-	return Rotate0
 }
 
 func (s *linuxSystem) SetBoot(ctx context.Context, b Boot, now bool) error {
@@ -416,7 +408,11 @@ func (s *linuxSystem) SetRotation(ctx context.Context, r Rotation) error {
 			return err
 		}
 		background := renderBackground(loadBackgrounds(backgroundDir(name)), connectedScreens("/sys/class/drm", d.Output, r))
-		return writeAtomic(dir+"/labwc/autostart", []byte(renderAutostart(d.Output, r, background)), 0o644)
+		if err := writeAtomic(dir+"/labwc/autostart", []byte(renderAutostart(d.Output, r, background)), 0o644); err != nil {
+			return err
+		}
+		// And the next start of the device turns as well.
+		refreshBootLook(name, d.Output, r)
 	}
 	return nil
 }

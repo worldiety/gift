@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/worldiety/i18n"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -36,6 +37,7 @@ func newKiosk(t *testing.T, size geom.Size, edit func(*kiosk.Config)) *fixture {
 	cfg := kiosk.Config{
 		Name: "werkbank", Title: "Werkbank", Version: "1.0.0", System: sys, DataDir: t.TempDir(),
 		Language: language.English,
+		Setup:    kiosk.Setup{Off: true},
 		Updates:  kiosk.Updates{System: true},
 		Home: func(ctx *gift.Context, k *kiosk.Kiosk) gift.View {
 			return ui.Text("the program").Key("program")
@@ -51,6 +53,9 @@ func newKiosk(t *testing.T, size geom.Size, edit func(*kiosk.Config)) *fixture {
 	h := gifttest.New(t, gifttest.Options{Root: k.View, Size: size, Density: testDensity,
 		Font: ui.MustFont(ui.FontQuery{Family: inter.Family}), Theme: ui.LightTheme()})
 	k.Attach(h.App())
+	// The kiosk puts the language of the device in force for gift as a
+	// whole; the next test starts in English again.
+	t.Cleanup(func() { ui.SetLanguage(nil, language.English) })
 	return &fixture{h: h, k: k, sys: sys}
 }
 
@@ -655,4 +660,90 @@ func TestAFactoryResetEmptiesTheDataDirectoryAfterAWarning(t *testing.T) {
 	if did, _ := kiosk.ResetIfRequested(dir); did {
 		t.Fatal("a start after the reset resets again")
 	}
+}
+
+// A new device greets with its setup, which asks for the language; the
+// choice is the language of the device at once, kept, and the device starts
+// into its home screen.
+func TestANewDeviceAsksForItsLanguageFirst(t *testing.T) {
+	dir := t.TempDir()
+	f := newKiosk(t, geom.Sz(1100, 720), func(c *kiosk.Config) {
+		c.Setup = kiosk.Setup{}
+		c.DataDir = dir
+	})
+	f.until(t, "the setup", f.shows("kiosk.setup.language.de"))
+	if f.h.Exists(gifttest.ByKey("program")) {
+		t.Fatal("the home screen shows during the setup")
+	}
+	f.tap(t, "kiosk.setup.language.de")
+	f.until(t, "the home screen", f.shows("program"))
+	if f.k.Language() != language.German {
+		t.Fatalf("the language is %v after choosing Deutsch", f.k.Language())
+	}
+	f.until(t, "the dock in German", func() bool { return f.h.Exists(gifttest.ByText("Einstellungen")) })
+
+	// The next start remembers both.
+	g := newKiosk(t, geom.Sz(1100, 720), func(c *kiosk.Config) {
+		c.Setup = kiosk.Setup{}
+		c.DataDir = dir
+	})
+	g.until(t, "the home screen at once", g.shows("program"))
+	if g.k.Language() != language.German {
+		t.Fatalf("the next start speaks %v", g.k.Language())
+	}
+}
+
+// A program brings its own steps; each goes on to the next, and Back
+// returns.
+func TestTheSetupTakesTheStepsOfTheProgram(t *testing.T) {
+	step := func(key string) kiosk.SetupStep {
+		return kiosk.SetupStep{View: func(ctx *gift.Context, k *kiosk.Kiosk, next func()) gift.View {
+			return k.SetupScreen(ui.Symbol{}, key, "", ui.Text(key).Key(key), next)
+		}}
+	}
+	f := newKiosk(t, geom.Sz(1100, 720), func(c *kiosk.Config) {
+		c.Setup = kiosk.Setup{Steps: []kiosk.SetupStep{kiosk.LanguageStep(), step("printer"), step("upload")}}
+	})
+	f.until(t, "the language", f.shows("kiosk.setup.language.en"))
+	f.tap(t, "kiosk.setup.language.en")
+	f.until(t, "the printer", f.shows("printer"))
+	f.tap(t, "kiosk.setup.continue")
+	f.until(t, "the upload", f.shows("upload"))
+	f.tap(t, "kiosk.setup.back")
+	f.until(t, "the printer again", f.shows("printer"))
+	f.tap(t, "kiosk.setup.continue")
+	f.until(t, "the upload again", f.shows("upload"))
+	f.tap(t, "kiosk.setup.continue")
+	f.until(t, "the home screen", f.shows("program"))
+}
+
+// General → Language changes the language of the device while it runs.
+func TestTheSettingsChangeTheLanguage(t *testing.T) {
+	f := newKiosk(t, geom.Sz(1100, 720), nil)
+	f.tap(t, "kiosk.dock.settings")
+	f.until(t, "the settings", f.shows("kiosk.row.general"))
+	f.tap(t, "kiosk.row.general")
+	f.until(t, "General", f.shows("kiosk.row.language"))
+	f.tap(t, "kiosk.row.language")
+	f.until(t, "the languages", f.shows("kiosk.language.de"))
+	f.tap(t, "kiosk.language.de")
+	f.until(t, "the settings in German", func() bool { return f.h.Exists(gifttest.ByText("Sprache")) })
+	if ui.Language() != language.German || ui.KeyboardLanguage() != "de" {
+		t.Fatalf("gift speaks %v and types %s", ui.Language(), ui.KeyboardLanguage())
+	}
+}
+
+var txtTestPhotos = i18n.MustString("test.kiosk.photos", i18n.Values{language.English: "Photos", language.German: "Fotos"})
+
+// A title the program gives as the handle of an i18n text follows the
+// language of the device.
+func TestTheTitlesOfTheProgramFollowTheLanguage(t *testing.T) {
+	f := newKiosk(t, geom.Sz(1100, 720), func(c *kiosk.Config) {
+		c.Language = language.German
+		c.Apps = []kiosk.App{{Title: txtTestPhotos.String(), Icon: outline.Image,
+			View: func(*gift.Context, *kiosk.Kiosk) gift.View { return ui.Text("photos") }}}
+	})
+	f.until(t, "the app in German", func() bool { return f.h.Exists(gifttest.ByText("Fotos")) })
+	f.h.App().Post(func() { f.k.SetLanguage(language.English) })
+	f.until(t, "the app in English", func() bool { return f.h.Exists(gifttest.ByText("Photos")) })
 }

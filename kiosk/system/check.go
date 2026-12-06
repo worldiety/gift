@@ -1,7 +1,6 @@
 package system
 
 import (
-	"errors"
 	"fmt"
 	"math/bits"
 	"net/netip"
@@ -13,14 +12,14 @@ import (
 // most 63 characters, as RFC 1123 has it.
 func CheckHostname(name string) error {
 	if name == "" || len(name) > 63 {
-		return fmt.Errorf("system: a host name has 1 to 63 characters, not %d", len(name))
+		return problem(HostnameLength, len(name))
 	}
 	if name[0] == '-' || name[len(name)-1] == '-' {
-		return errors.New("system: a host name does not start or end with a hyphen")
+		return problem(HostnameHyphen)
 	}
 	for _, r := range name {
 		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-') {
-			return fmt.Errorf("system: a host name has only letters, digits and hyphens, not %q", r)
+			return problem(HostnameCharacter, string(r))
 		}
 	}
 	return nil
@@ -46,28 +45,28 @@ func (c IPConfig) Check() error {
 	if c.Method == Automatic {
 		for _, d := range c.DNS {
 			if !d.Is4() {
-				return fmt.Errorf("system: %v is not an IPv4 address", d)
+				return problem(NotIPv4, d)
 			}
 		}
 		return nil
 	}
 	if !c.Address.IsValid() || !c.Address.Addr().Is4() {
-		return errors.New("system: a manual configuration needs an IPv4 address")
+		return problem(AddressMissing)
 	}
 	if b := c.Address.Bits(); b < 1 || b > 32 {
-		return fmt.Errorf("system: %d is not an IPv4 prefix length", b)
+		return problem(PrefixLength, b)
 	}
 	if c.Router.IsValid() {
 		if !c.Router.Is4() {
-			return fmt.Errorf("system: the router %v is not an IPv4 address", c.Router)
+			return problem(RouterNotIPv4, c.Router)
 		}
 		if !c.Address.Masked().Contains(c.Router) {
-			return fmt.Errorf("system: the router %v is not in the subnet %v", c.Router, c.Address.Masked())
+			return problem(RouterOutside, c.Router, c.Address.Masked())
 		}
 	}
 	for _, d := range c.DNS {
 		if !d.Is4() {
-			return fmt.Errorf("system: %v is not an IPv4 address", d)
+			return problem(NotIPv4, d)
 		}
 	}
 	return nil

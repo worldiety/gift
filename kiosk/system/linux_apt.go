@@ -78,7 +78,7 @@ func runWithStatus(ctx context.Context, progress func(Progress), name string, ar
 			continue
 		}
 		if progress != nil {
-			progress(Progress{Fraction: st.fraction(), Status: st.desc})
+			progress(st.progress())
 		}
 	}
 	r.Close()
@@ -93,7 +93,7 @@ func runWithStatus(ctx context.Context, progress func(Progress), name string, ar
 		return fmt.Errorf("system: %s: %s", name, msg)
 	}
 	if progress != nil {
-		progress(Progress{Fraction: 1})
+		progress(Progress{Fraction: 1, Phase: Finished})
 	}
 	return nil
 }

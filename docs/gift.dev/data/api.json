@@ -7412,17 +7412,17 @@
           {
             "name": "AlertAction",
             "signature": "AlertAction(title string, fn func()) AlertButton",
-            "synopsis": "AlertAction is the ordinary choice of an alert, drawn in ColorAccent."
+            "synopsis": "AlertAction is the ordinary choice of an alert, filled with ColorAccent."
           },
           {
             "name": "AlertCancel",
             "signature": "AlertCancel(title string, fn func()) AlertButton",
-            "synopsis": "AlertCancel is the choice that backs out, drawn in ColorLabel."
+            "synopsis": "AlertCancel is the choice that backs out, in a wash of ColorLabel."
           },
           {
             "name": "AlertDestructive",
             "signature": "AlertDestructive(title string, fn func()) AlertButton",
-            "synopsis": "AlertDestructive is the choice that destroys something, drawn in ColorDanger."
+            "synopsis": "AlertDestructive is the choice that destroys something, filled with ColorDanger."
           }
         ],
         "methods": []
@@ -7589,6 +7589,12 @@
         "constructors": [],
         "methods": []
       },
+      "ButtonVariant": {
+        "synopsis": "ButtonVariant is what a button looks like as a whole: its face, its shape, the press feedback and the colour of its label.",
+        "decl": "type ButtonVariant uint8",
+        "constructors": [],
+        "methods": []
+      },
       "ButtonView": {
         "synopsis": "ButtonView is a pressable control around an arbitrary label view.",
         "decl": "type ButtonView struct {\n\t// Has unexported fields.\n}",
@@ -7619,6 +7625,11 @@
             "name": "Clip",
             "signature": "Clip(v bool) ButtonView",
             "synopsis": "Clip confines the label to the bounds, for paint and for hit testing alike."
+          },
+          {
+            "name": "ControlSize",
+            "signature": "ControlSize(s ControlSize) ButtonView",
+            "synopsis": "ControlSize sets the size of the button; see ControlSize."
           },
           {
             "name": "CornerRadius",
@@ -7714,6 +7725,16 @@
             "name": "Style",
             "signature": "Style(v ButtonStyle) ButtonView",
             "synopsis": "Style sets the normal state box style in one call."
+          },
+          {
+            "name": "Tint",
+            "signature": "Tint(c Color) ButtonView",
+            "synopsis": "Tint sets the colour a variant is made of, ColorAccent unless set: ColorDanger for an action that destroys something."
+          },
+          {
+            "name": "Variant",
+            "signature": "Variant(v ButtonVariant) ButtonView",
+            "synopsis": "Variant sets the look of the button; see ButtonVariant."
           }
         ]
       },
@@ -7786,7 +7807,7 @@
           {
             "name": "WeekdayNames",
             "signature": "WeekdayNames(names [7]string) CalendarView",
-            "synopsis": "WeekdayNames sets the names of the weekday row, Sunday first; see GermanWeekdays."
+            "synopsis": "WeekdayNames sets the names of the weekday row, Sunday first."
           },
           {
             "name": "Width",
@@ -8199,6 +8220,28 @@
           }
         ]
       },
+      "ControlSize": {
+        "synopsis": "ControlSize is how large a control is: the height of a button and the size of its label.",
+        "decl": "type ControlSize uint8",
+        "constructors": [],
+        "methods": [
+          {
+            "name": "FontSize",
+            "signature": "FontSize() float32",
+            "synopsis": "FontSize is the size of the text label of a button of this size."
+          },
+          {
+            "name": "Height",
+            "signature": "Height() float32",
+            "synopsis": "Height is the height of a button of this size, in logical pixels."
+          },
+          {
+            "name": "IconSize",
+            "signature": "IconSize() float32",
+            "synopsis": "IconSize is the size of the icon label of a button of this size."
+          }
+        ]
+      },
       "Date": {
         "synopsis": "Date is a day in the proleptic Gregorian calendar, without a time and without a location, or no day at all.",
         "decl": "type Date struct {\n\t// Has unexported fields.\n}",
@@ -8470,7 +8513,7 @@
           {
             "name": "MonthNames",
             "signature": "MonthNames(names [12]string) DateWheelView",
-            "synopsis": "MonthNames sets the names of the month wheel, January first; see GermanMonths."
+            "synopsis": "MonthNames sets the names of the month wheel, January first."
           },
           {
             "name": "OnChange",
@@ -12418,9 +12461,19 @@
         "synopsis": "KeyboardLanguage returns the tag of the layout the on-screen keyboard shows, or would show if it were up: the user's choice, else the hint's, else the default's."
       },
       {
+        "name": "Language",
+        "signature": "Language() language.Tag",
+        "synopsis": "Language returns the language of the device as SetLanguage was given it, or language.Und before it was called."
+      },
+      {
         "name": "MeasureText",
         "signature": "MeasureText(s string, st TextStyle) geom.Size",
         "synopsis": "MeasureText returns the size of s set in one line in st: its advance width and the height of its line box."
+      },
+      {
+        "name": "MonthName",
+        "signature": "MonthName(m time.Month, short bool) string",
+        "synopsis": "MonthName returns the name of m in the language of the device, short as \"Jan\" or \"Jan.\" if short is set."
       },
       {
         "name": "OnScreenKeyboardEnabled",
@@ -12473,6 +12526,11 @@
         "synopsis": "SetKeyboardLanguages sets the layouts of the on-screen keyboard for the whole process and rebuilds app."
       },
       {
+        "name": "SetLanguage",
+        "signature": "SetLanguage(app *gift.App, tag language.Tag)",
+        "synopsis": "SetLanguage sets the language of the device: the language gift's own texts speak, and the one the on-screen keyboard starts in unless KeyboardLanguages.Default names another."
+      },
+      {
         "name": "SetOnScreenKeyboard",
         "signature": "SetOnScreenKeyboard(app *gift.App, on bool)",
         "synopsis": "SetOnScreenKeyboard turns gift's own on-screen keyboard on or off for the whole process and asks app to rebuild, which is what makes the change visible."
@@ -12481,6 +12539,21 @@
         "name": "SetTheme",
         "signature": "SetTheme(app *gift.App, t Theme)",
         "synopsis": "SetTheme installs t as the process wide theme and asks app to rebuild everything, which is what puts the new colours on the screen."
+      },
+      {
+        "name": "SystemLanguage",
+        "signature": "SystemLanguage() language.Tag",
+        "synopsis": "SystemLanguage returns the language of the locale of the system, from LC_ALL, LC_MESSAGES or LANG as POSIX reads them, or language.Und where none names one."
+      },
+      {
+        "name": "Texts",
+        "signature": "Texts() *i18n.Bundle",
+        "synopsis": "Texts returns the bundle the texts of the device are looked up in: that of Language, or English where gift has no texts in it."
+      },
+      {
+        "name": "WeekdayName",
+        "signature": "WeekdayName(d time.Weekday, short bool) string",
+        "synopsis": "WeekdayName returns the name of d in the language of the device, short as the column of a calendar has it, \"MON\" or \"MO\", if short is set."
       }
     ]
   },
@@ -12842,9 +12915,15 @@
       },
       "ProviderInfo": {
         "synopsis": "ProviderInfo is what makes a weather provider what it is.",
-        "decl": "type ProviderInfo struct {\n\tName                 string\n\tCoverage             geo.Rect\n\tResolution           float64\n\tStep, Horizon, Cycle time.Duration\n\tVariables            []Variable\n\tAttribution          string\n}",
+        "decl": "type ProviderInfo struct {\n\tName                 string\n\tCoverage             geo.Rect\n\tResolution           float64\n\tStep, Horizon, Cycle time.Duration\n\tVariables            []Variable\n\tAttribution          string\n\tLocalAttribution     func(i18n.Bundler) string\n}",
         "constructors": [],
-        "methods": []
+        "methods": [
+          {
+            "name": "AttributionIn",
+            "signature": "AttributionIn(b i18n.Bundler) string",
+            "synopsis": "AttributionIn returns the notice the provider's licence asks for in the language of b, or Attribution where the provider has it in one language only."
+          }
+        ]
       },
       "Query": {
         "synopsis": "Query is what a provider is asked for: the variables over a region and a time window.",

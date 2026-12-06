@@ -316,25 +316,25 @@ func (s *simulated) InstallUpdates(ctx context.Context, kind UpdateKind, progres
 	s.mu.Unlock()
 	if len(pkgs) == 0 {
 		if progress != nil {
-			progress(Progress{Fraction: 1, Status: "Done"})
+			progress(Progress{Fraction: 1, Status: "Done", Phase: Finished})
 		}
 		return nil
 	}
 	steps := 2 * len(pkgs)
 	for i := range steps {
-		status := "Downloading " + pkgs[i%len(pkgs)].Name
+		p := Progress{Fraction: float64(i) / float64(steps), Status: "Downloading " + pkgs[i%len(pkgs)].Name, Phase: Downloading}
 		if i >= len(pkgs) {
-			status = "Unpacking " + pkgs[i-len(pkgs)].Name
+			p.Status, p.Phase, p.Package = "Unpacking "+pkgs[i-len(pkgs)].Name, Installing, pkgs[i-len(pkgs)].Name
 		}
 		if progress != nil {
-			progress(Progress{Fraction: float64(i) / float64(steps), Status: status})
+			progress(p)
 		}
 		if err := s.wait(ctx, s.delay); err != nil {
 			return err
 		}
 	}
 	if progress != nil {
-		progress(Progress{Fraction: 1, Status: "Done"})
+		progress(Progress{Fraction: 1, Status: "Done", Phase: Finished})
 	}
 	s.mu.Lock()
 	s.updates = nil

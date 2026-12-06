@@ -64,20 +64,32 @@ func TestAConfigurationIsReadFromItsFields(t *testing.T) {
 	}
 }
 
-func TestTheLanguageComesFromTheLocale(t *testing.T) {
+func TestTheLanguageComesFromTheChoiceTheConfigurationOrTheLocale(t *testing.T) {
 	t.Setenv("LC_ALL", "")
 	t.Setenv("LC_MESSAGES", "")
+	speaks := func(cfg Config, chosen string) string {
+		k := &Kiosk{cfg: cfg, store: openStore(filepath.Join(t.TempDir(), "kiosk.json"))}
+		if chosen != "" {
+			k.store.setLanguage(chosen)
+		}
+		b, _ := matchLanguage(k.deviceLanguage()).Base()
+		return b.String()
+	}
 	for _, c := range []struct{ lang, want string }{
 		{"de_AT.UTF-8", "de"}, {"de_DE@euro", "de"}, {"en_GB.UTF-8", "en"},
 		{"fr_FR.UTF-8", "en"}, {"C.UTF-8", "en"}, {"", "en"},
 	} {
 		t.Setenv("LANG", c.lang)
-		if b, _ := languageOf(language.Und).Base(); b.String() != c.want {
-			t.Errorf("LANG=%q speaks %v, want %s", c.lang, b, c.want)
+		if got := speaks(Config{}, ""); got != c.want {
+			t.Errorf("LANG=%q speaks %v, want %s", c.lang, got, c.want)
 		}
 	}
-	if b, _ := languageOf(language.German).Base(); b.String() != "de" {
-		t.Error("the configured language is not taken")
+	t.Setenv("LANG", "en_US.UTF-8")
+	if got := speaks(Config{Language: language.German}, ""); got != "de" {
+		t.Errorf("the configured language is not taken: %s", got)
+	}
+	if got := speaks(Config{Language: language.English}, "de"); got != "de" {
+		t.Errorf("the language chosen on the device does not win: %s", got)
 	}
 }
 
