@@ -779,6 +779,12 @@ func (n *entryNode) report(before, after gift.EntryState) {
 	if ok0 == ok1 && v0 == v1 || n.emit == nil {
 		return
 	}
+	// Until the next build brings the application's answer, the value just
+	// handed over is the one this node holds: a second key in the same tick
+	// must not find the old value and throw the draft away.
+	if n.controlled {
+		n.value, n.valueSet = v1, ok1
+	}
 	n.emit(v1, ok1)
 }
 
