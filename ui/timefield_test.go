@@ -110,6 +110,18 @@ func TestAOneWaitsForItsSecondDigit(t *testing.T) {
 	f.want(t, "13:04", ui.TimeOf(13, 4))
 }
 
+func TestTwoDigitsInOneTickMakeOneHour(t *testing.T) {
+	// A backend delivers every key of a tick before the next build. The "1"
+	// is handed to the application at once; the "7" in the same tick must
+	// still find the "1" waiting, and not the value the field was built with.
+	f := newTimeField(t, ui.TimeOf(9, 30), nil).focus()
+	f.h.App().BeginInput(f.h.Now())
+	f.h.App().TypeRune('1')
+	f.h.App().TypeRune('7')
+	f.h.Settle()
+	f.want(t, "17:30", ui.TimeOf(17, 30))
+}
+
 func TestTheWaitEndsAfterThePause(t *testing.T) {
 	f := newTimeField(t, ui.TimeOfDay{}, nil).focus()
 	f.h.TypeText("1")
