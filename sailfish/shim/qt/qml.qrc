@@ -1,0 +1,8 @@
+<RCC>
+    <qresource prefix="/gift">
+        <file>qml/gift-host.qml</file>
+        <file>qml/pages/GiftPage.qml</file>
+        <file>qml/pages/InfoPage.qml</file>
+        <file>qml/cover/CoverPage.qml</file>
+    </qresource>
+</RCC>
