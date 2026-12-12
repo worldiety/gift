@@ -1,6 +1,7 @@
 package ebiten
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/worldiety/gift/geom"
@@ -142,6 +143,60 @@ func TestAPaneInASlidingPageKeepsItsStaticBackdrop(t *testing.T) {
 	}
 	if st := r.Stats(); st.GlassStaticBlurs != 1 {
 		t.Errorf("the wallpaper of a sliding page was blurred %d times", st.GlassStaticBlurs)
+	}
+}
+
+// zoomFrame draws the wallpaper id and a pane over it in a layer scaled by s
+// about the top left corner, as an app that grows out of the dock.
+func zoomFrame(t *testing.T, r *Renderer, id render.ImageID, s float32) string {
+	t.Helper()
+	return paneFrame(t, r, func(l *render.List) {
+		bounds := geom.Rc(0, 0, 800, 600)
+		parent := l.PushXform(geom.Scale(s, s))
+		inner := l.BeginLayer(1, bounds, parent, 0)
+		l.Add(render.Op{Kind: render.OpImage, Image: id, Bounds: bounds, Color: render.Color{R: 1, G: 1, B: 1, A: 1}, Clip: l.CurrentClip(), Xform: inner})
+		l.Add(render.Op{Kind: render.OpMaterial, Bounds: geom.Rc(100, 100, 300, 200), CornerRadius: 16,
+			Material: l.AddMaterial(paneGlass.Material()), Clip: l.CurrentClip(), Xform: inner})
+		l.EndLayer()
+	})
+}
+
+// TestAPaneInAZoomingLayerIsNotBlurredInEveryFrame: while an app grows out
+// of the dock, the picture behind its panes is shown at another size in
+// every frame. Its blur is scaled in the meantime, and the size it comes to
+// rest at is blurred for itself.
+func TestAPaneInAZoomingLayerIsNotBlurredInEveryFrame(t *testing.T) {
+	r, _ := sceneRenderer(t, 800, 600)
+	id := wallpaper(t, r, 64, 48, 255)
+	const frames = 20
+	for i := range frames {
+		if trace := zoomFrame(t, r, id, 0.3+0.7*float32(i)/(frames-1)); !strings.HasSuffix(trace, "static") || strings.Count(trace, "static") != 1 {
+			t.Fatalf("frame %d ran %q, want one static composite", i, trace)
+		}
+	}
+	moving := r.Stats()
+	if moving.GlassStaticBlurs > 3 {
+		t.Errorf("a zoom of %d frames blurred the picture %d times", frames, moving.GlassStaticBlurs)
+	}
+	if moving.GlassScaledBlurs == 0 {
+		t.Error("no frame sampled a scaled blur")
+	}
+	if len(r.blurs) > 3 {
+		t.Errorf("a zoom of %d frames keeps %d blurred pictures", frames, len(r.blurs))
+	}
+	// At rest the pane samples a blur of its own size again, from then on
+	// without blurring.
+	zoomFrame(t, r, id, 1)
+	rest := r.Stats()
+	if rest.GlassStaticBlurs != moving.GlassStaticBlurs+1 {
+		t.Errorf("at rest: %d blurs, want %d", rest.GlassStaticBlurs, moving.GlassStaticBlurs+1)
+	}
+	zoomFrame(t, r, id, 1)
+	if st := r.Stats(); st.GlassStaticBlurs != rest.GlassStaticBlurs || st.GlassScaledBlurs != rest.GlassScaledBlurs {
+		t.Errorf("a picture at rest was blurred or scaled again: %+v", st)
+	}
+	if r.statics[0].scale != geom.Pt(1, 1) {
+		t.Errorf("a pane at rest samples its blur scaled by %v", r.statics[0].scale)
 	}
 }
 

@@ -201,6 +201,9 @@ type Renderer struct {
 	staticShader *eb.Shader
 	staticOpts   eb.DrawTrianglesShaderOptions
 	staticOrigin []float32
+	staticScale  []float32
+	blurAsks     []blurAsk
+	reusedBlurs  uint64
 	scaleOpts    eb.DrawTrianglesOptions
 	staticBlurs  uint64
 	glassStatic  uint64
@@ -405,6 +408,7 @@ func NewRenderer() (*Renderer, error) {
 		roundImageShader: ri,
 		staticShader:     gs,
 		staticOrigin:     make([]float32, 2),
+		staticScale:      []float32{1, 1},
 		atlas:            NewGlyphAtlas(AtlasConfig{}),
 		textures:         NewTextureCache(TextureConfig{}),
 		targets:          NewTargetPool(TargetConfig{}),
@@ -440,7 +444,7 @@ func NewRenderer() (*Renderer, error) {
 	// The one uniform of the static glass shader, written once as a slice
 	// the renderer then mutates in place, so that no draw allocates; see
 	// glassstatic.kage.
-	r.staticOpts.Uniforms = map[string]any{"BackOrigin": r.staticOrigin}
+	r.staticOpts.Uniforms = map[string]any{"BackOrigin": r.staticOrigin, "BackScale": r.staticScale}
 	// Drawing a picture at the size a static backdrop is shown at, before it
 	// is blurred: a replace, and filtered, because it is scaled.
 	r.scaleOpts.Blend = eb.BlendCopy
@@ -2091,6 +2095,10 @@ type RendererStats struct {
 	// GlassStaticBlurs the number of pictures blurred for them; see
 	// backdrop.go. GlassStaticOps is part of GlassOps.
 	GlassStaticOps, GlassStaticBlurs uint64
+	// GlassScaledBlurs is the number of times a pane sampled the blur of a
+	// picture at another size, scaled, because the picture moved in scale;
+	// see "A picture that moves in scale" in backdrop.go.
+	GlassScaledBlurs uint64
 	// GlassLevel is the level the last drawn frame used and GlassPinned
 	// whether the application fixed it. The project plan, section 8, requires
 	// the effective level to be visible in the diagnostics.
@@ -2200,6 +2208,7 @@ func (r *Renderer) Stats() RendererStats {
 		GlassLate:          r.glassLate,
 		GlassStaticOps:     r.glassStatic,
 		GlassStaticBlurs:   r.staticBlurs,
+		GlassScaledBlurs:   r.reusedBlurs,
 		Layers:             r.LayerStats(),
 	}
 	if r.policy != nil {

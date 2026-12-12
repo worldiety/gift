@@ -94,3 +94,75 @@ func TestAStaticPaneLooksLikeALivePane(t *testing.T) {
 		t.Errorf("the static pane has no rim: edge %v, middle %v", c, m)
 	}
 }
+
+// drawZoomedPane draws a picture and a pane over it in a layer scaled by s,
+// after the frames of zoom, and returns the last frame.
+func drawZoomedPane(t *testing.T, zoom []float32, s float32) (*eb.Image, RendererStats) {
+	t.Helper()
+	const w, h = 160, 120
+	r, err := NewRenderer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pix := make([]byte, w*h*4)
+	for y := range h {
+		for x := range w {
+			i := (y*w + x) * 4
+			pix[i], pix[i+1], pix[i+2], pix[i+3] = byte(x), byte(60+y), 180, 255
+		}
+	}
+	hd, ok := r.Textures().Acquire(render.Pixels{Pix: pix, W: w, H: h, Stride: w * 4})
+	if !ok {
+		t.Fatal("upload refused")
+	}
+	id, _ := r.Textures().Resolve(hd)
+	var dst *eb.Image
+	for _, k := range append(zoom, s) {
+		var l render.List
+		l.Reset()
+		bounds := geom.Rc(0, 0, w, h)
+		parent := l.PushXform(geom.Scale(k, k))
+		inner := l.BeginLayer(1, bounds, parent, 0)
+		l.Add(render.Op{Kind: render.OpImage, Image: id, Bounds: bounds, Color: render.Color{R: 1, G: 1, B: 1, A: 1}, Clip: l.CurrentClip(), Xform: inner})
+		l.Add(render.Op{Kind: render.OpMaterial, Bounds: geom.Rc(30, 30, 130, 90), CornerRadius: 12,
+			Material: l.AddMaterial(render.NewGlass().Quality(render.Full).Grain(0).Material()), Clip: l.CurrentClip(), Xform: inner})
+		l.EndLayer()
+		// A target of its own for every frame: the frame is compared
+		// with nothing that was drawn before it.
+		dst = eb.NewImage(w, h)
+		dst.Fill(color.RGBA{20, 20, 20, 255})
+		r.SetTarget(dst)
+		r.BeginFrame(geom.Sz(w, h))
+		r.Submit(&l)
+		r.EndFrame()
+	}
+	return dst, r.Stats()
+}
+
+// TestAScaledBlurLooksLikeTheBlurOfItsSize: in the middle of a pane in a
+// zooming layer, the blur of the size before, scaled, is the colour of the
+// blur of the size itself.
+func TestAScaledBlurLooksLikeTheBlurOfItsSize(t *testing.T) {
+	scaled, st := drawZoomedPane(t, []float32{0.6, 0.7}, 0.8)
+	if st.GlassScaledBlurs == 0 {
+		t.Fatalf("the last frame did not sample a scaled blur: %+v", st)
+	}
+	exact, st := drawZoomedPane(t, nil, 0.8)
+	if st.GlassScaledBlurs != 0 {
+		t.Fatalf("a single frame sampled a scaled blur: %+v", st)
+	}
+	worst := 0
+	// The middle of the pane, 30..130 by 30..90 scaled by 0.8.
+	for y := 40; y < 64; y++ {
+		for x := 40; x < 96; x++ {
+			a, b := scaled.At(x, y).(color.RGBA), exact.At(x, y).(color.RGBA)
+			for _, d := range []int{int(a.R) - int(b.R), int(a.G) - int(b.G), int(a.B) - int(b.B)} {
+				worst = max(worst, d, -d)
+			}
+		}
+	}
+	t.Logf("scaled and exact differ by up to %d in the middle of the pane", worst)
+	if worst > 8 {
+		t.Errorf("in the middle of the pane, the scaled blur differs from the exact one by up to %d", worst)
+	}
+}

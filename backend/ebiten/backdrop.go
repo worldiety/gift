@@ -175,12 +175,43 @@ type blurEntry struct {
 	used uint64
 }
 
+// A picture that moves in scale
+//
+// A blurred picture is kept for the size it is shown at, one texel on one
+// pixel. While a layer zooms – an app growing out of the dock or shrinking
+// back into it – the picture behind its panes is shown at another size in
+// every frame, and every frame blurred it anew into a texture of its own:
+// twenty blurs and twenty textures for one movement of the Druck-Studio of
+// eventprint, kept for a second after, on a Raspberry Pi a frame that
+// stuttered.
+//
+// So while a picture changes its size from frame to frame, its panes sample
+// the blur of a size near it, scaled, and only a size that is asked for in
+// two frames in a row is blurred for itself. Heavily blurred, a picture
+// scaled by less than blurReuse cannot be told from one blurred at that
+// size, and the blur radius scales with the picture, so the look is the
+// same. A picture that stands still is still exact to the texel.
+
+// blurReuse is how far a blur may be scaled, either way, before the size is
+// blurred for itself even in motion.
+const blurReuse = 2
+
+// blurAsk is a size asked for and in which frame, so that a size asked for
+// again in the next frame is known to stand still.
+type blurAsk struct {
+	key   blurKey
+	frame uint64
+}
+
 // staticPane is the decision for one pane: the blurred picture it samples and
 // where that picture lies in the target.
 type staticPane struct {
 	op     int
 	img    *eb.Image
 	origin geom.Point
+	// scale is texels of img per pixel of the target: one, unless the
+	// picture moves in scale; see "A picture that moves in scale".
+	scale geom.Point
 }
 
 // SetStaticBackdrops turns static backdrops on, which is the default, or off.
@@ -269,8 +300,8 @@ func (r *Renderer) planBackdrops(l *render.List, ops []render.Op, off int) (live
 				continue
 			}
 			if c, ok := r.backdrops.behind(vis); ok {
-				if img := r.blurred(c, l.Material(op.Material).Glass.Blur*r.materialScale(l, op)); img != nil {
-					r.statics = append(r.statics, staticPane{op: off + i, img: img, origin: c.dev.Min})
+				if img, scale := r.blurred(c, l.Material(op.Material).Glass.Blur*r.materialScale(l, op)); img != nil {
+					r.statics = append(r.statics, staticPane{op: off + i, img: img, origin: c.dev.Min, scale: scale})
 					r.backdrops.drew(vis)
 					continue
 				}
@@ -323,15 +354,19 @@ func (r *Renderer) materialRegion(l *render.List, op render.Op) (region, vis geo
 
 // blurred returns c blurred by radiusDev device pixels, drawing it the first
 // time it is asked for.
-func (r *Renderer) blurred(c *cover, radiusDev float32) *eb.Image {
+func (r *Renderer) blurred(c *cover, radiusDev float32) (*eb.Image, geom.Point) {
+	one := geom.Pt(1, 1)
 	w, h := int(c.dev.Width()), int(c.dev.Height())
 	k := blurKey{id: c.id, stamp: c.stamp, src: c.src, w: w, h: h, levels: blurLevels(radiusDev)}
 	if e := r.blurs[k]; e != nil {
 		e.used = r.drawn
-		return e.img
+		return e.img, one
 	}
 	if r.targets == nil {
-		return nil
+		return nil, one
+	}
+	if img, scale, ok := r.nearBlur(k); ok {
+		return img, scale
 	}
 	img := eb.NewImageWithOptions(image.Rect(0, 0, w, h), &eb.NewImageOptions{Unmanaged: true})
 	// The picture at the size it is shown at, with the linear filter, so
@@ -362,7 +397,61 @@ func (r *Renderer) blurred(c *cover, radiusDev float32) *eb.Image {
 	}
 	r.blurs[k] = &blurEntry{img: img, used: r.drawn}
 	r.staticBlurs++
-	return img
+	return img, one
+}
+
+// nearBlur returns the blur of the same picture at another size, and its
+// scale, when the picture moves in scale: its size was not asked for in the
+// frame before, a blur of it was sampled in the frame before, and that blur
+// is within blurReuse of the size. See "A picture that moves in scale".
+func (r *Renderer) nearBlur(k blurKey) (*eb.Image, geom.Point, bool) {
+	asked := r.askedBefore(k)
+	if asked {
+		return nil, geom.Point{}, false
+	}
+	var best *blurEntry
+	var bestKey blurKey
+	for bk, e := range r.blurs {
+		if bk.id != k.id || bk.stamp != k.stamp || bk.src != k.src || e.used+1 < r.drawn {
+			continue
+		}
+		fx, fy := float32(bk.w)/float32(k.w), float32(bk.h)/float32(k.h)
+		if fx > blurReuse || fy > blurReuse || fx < 1/float32(blurReuse) || fy < 1/float32(blurReuse) {
+			continue
+		}
+		if best == nil || e.used > best.used || (e.used == best.used && bk.w > bestKey.w) {
+			best, bestKey = e, bk
+		}
+	}
+	if best == nil {
+		return nil, geom.Point{}, false
+	}
+	best.used = r.drawn
+	r.reusedBlurs++
+	return best.img, geom.Pt(float32(bestKey.w)/float32(k.w), float32(bestKey.h)/float32(k.h)), true
+}
+
+// askedBefore records that the size of k is asked for in this frame and
+// reports whether it was asked for in the frame before as well, which is a
+// picture that stands still.
+func (r *Renderer) askedBefore(k blurKey) bool {
+	before := false
+	n := 0
+	for _, a := range r.blurAsks {
+		if a.frame+1 < r.drawn {
+			continue // older than the frame before
+		}
+		if a.key == k && a.frame+1 == r.drawn {
+			before = true
+		}
+		if a.key == k && a.frame == r.drawn {
+			continue // recorded again below
+		}
+		r.blurAsks[n] = a
+		n++
+	}
+	r.blurAsks = append(r.blurAsks[:n], blurAsk{key: k, frame: r.drawn})
+	return before
 }
 
 // staticFor returns the decision planBackdrops made for the op at index i.
@@ -408,6 +497,10 @@ func (r *Renderer) compositeStatic(s staticPane, vis, region geom.Rect,
 	// Relative to the region: glassstatic.kage samples by the position
 	// inside the pane, see there.
 	r.staticOrigin[0], r.staticOrigin[1] = s.origin.X-region.Min.X, s.origin.Y-region.Min.Y
+	r.staticScale[0], r.staticScale[1] = 1, 1
+	if s.scale.X > 0 && s.scale.Y > 0 {
+		r.staticScale[0], r.staticScale[1] = s.scale.X, s.scale.Y
+	}
 	r.staticOpts.Images[0] = s.img
 	r.dst.DrawTrianglesShader32(r.passVerts, r.passIdx, r.staticShader, &r.staticOpts)
 	r.staticOpts.Images[0] = nil

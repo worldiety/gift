@@ -32,6 +32,30 @@ package main
 // the top left of the pane's region.
 var BackOrigin vec2
 
+// BackScale is texels of the blurred picture per pixel of the target: one,
+// unless the picture moves in scale and the pane samples the blur of another
+// size (see backdrop.go). Scaled, the picture is sampled bilinearly, which
+// the hardware does not do for a Kage shader.
+var BackScale vec2
+
+// back samples the blurred picture at uv, in pixels of the target relative
+// to its texel (0, 0).
+func back(uv vec2, origin vec2) vec4 {
+	size := imageSrc0Size()
+	if BackScale.x == 1.0 && BackScale.y == 1.0 {
+		return imageSrc0UnsafeAt(clamp(uv, vec2(0.5), size-vec2(0.5)) + origin)
+	}
+	p := clamp(uv*BackScale, vec2(0.5), size-vec2(0.5)) - vec2(0.5)
+	f := fract(p)
+	i := floor(p) + vec2(0.5)
+	j := min(i+vec2(1), size-vec2(0.5))
+	a := imageSrc0UnsafeAt(i + origin)
+	b := imageSrc0UnsafeAt(vec2(j.x, i.y) + origin)
+	c := imageSrc0UnsafeAt(vec2(i.x, j.y) + origin)
+	d := imageSrc0UnsafeAt(j + origin)
+	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y)
+}
+
 func sdRoundBox(p vec2, b vec2, r float) float {
 	q := abs(p) - b + vec2(r)
 	return length(max(q, vec2(0))) + min(max(q.x, q.y), 0.0) - r
@@ -92,8 +116,7 @@ func Fragment(dstPos vec4, src0Pos vec2, color vec4, custom vec4) vec4 {
 		// picture, without the normal of the rim and its square root. On a
 		// Raspberry Pi 5 with a 10 inch panel the panes of a home screen
 		// cover most of it, every frame; the result is the same pixel.
-		uv := clamp(local-BackOrigin, vec2(0.5), imageSrc0Size()-vec2(0.5))
-		out = color + imageSrc0UnsafeAt(uv+origin)*(1.0-color.a)
+		out = color + back(local-BackOrigin, origin)*(1.0-color.a)
 	} else {
 		e := clamp(1.0+d/band, 0.0, 1.0)
 		e = e * e
@@ -103,10 +126,7 @@ func Fragment(dstPos vec4, src0Pos vec2, color vec4, custom vec4) vec4 {
 		// a pane shows what is under it and not its neighbourhood.
 		size := half * 2.0
 		shifted := clamp(local+n*(refraction*e), vec2(0.5), size-vec2(0.5))
-		uv := clamp(shifted-BackOrigin, vec2(0.5), imageSrc0Size()-vec2(0.5))
-		back := imageSrc0UnsafeAt(uv + origin)
-
-		out = color + back*(1.0-color.a)
+		out = color + back(shifted-BackOrigin, origin)*(1.0-color.a)
 		// The edge, as iOS 26 and 27 draw it: not a glow that reaches into
 		// the pane – that made it look like a bulging lens – but two
 		// hairlines at the very rim. Outermost a darker line, about one
