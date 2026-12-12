@@ -166,3 +166,69 @@ func TestAScaledBlurLooksLikeTheBlurOfItsSize(t *testing.T) {
 		t.Errorf("in the middle of the pane, the scaled blur differs from the exact one by up to %d", worst)
 	}
 }
+
+// drawPaneLayer draws the scene of drawPaneScene, picture and pane, inside a
+// layer at the resolution of the target, or directly.
+func drawPaneLayer(t *testing.T, layered bool) (*eb.Image, RendererStats) {
+	t.Helper()
+	const w, h = 160, 120
+	r, err := NewRenderer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pix := make([]byte, w*h*4)
+	for y := range h {
+		for x := range w {
+			i := (y*w + x) * 4
+			pix[i], pix[i+1], pix[i+2], pix[i+3] = byte(x), byte(60+y), 180, 255
+		}
+	}
+	hd, ok := r.Textures().Acquire(render.Pixels{Pix: pix, W: w, H: h, Stride: w * 4})
+	if !ok {
+		t.Fatal("upload refused")
+	}
+	id, _ := r.Textures().Resolve(hd)
+	var l render.List
+	l.Reset()
+	bounds := geom.Rc(0, 0, w, h)
+	xf := l.PushXform(geom.Identity())
+	if layered {
+		xf = l.BeginLayer(1, bounds, xf, 1)
+	}
+	l.Add(render.Op{Kind: render.OpImage, Image: id, Bounds: bounds, Color: render.Color{R: 1, G: 1, B: 1, A: 1}, Clip: l.CurrentClip(), Xform: xf})
+	l.Add(render.Op{Kind: render.OpMaterial, Bounds: geom.Rc(30, 30, 130, 90), CornerRadius: 12,
+		Material: l.AddMaterial(render.NewGlass().Quality(render.Full).Grain(0).Material()), Clip: l.CurrentClip(), Xform: xf})
+	if layered {
+		l.EndLayer()
+	}
+	dst := eb.NewImage(w, h)
+	dst.Fill(color.RGBA{20, 20, 20, 255})
+	r.SetTarget(dst)
+	r.BeginFrame(geom.Sz(w, h))
+	r.Submit(&l)
+	r.EndFrame()
+	return dst, r.Stats()
+}
+
+// TestAPaneDrawnIntoALayerLooksLikeOneDrawnDirectly: a layer cached with its
+// glass, the app of a kiosk in motion, shows the panes as they are at rest.
+func TestAPaneDrawnIntoALayerLooksLikeOneDrawnDirectly(t *testing.T) {
+	layered, st := drawPaneLayer(t, true)
+	if st.Layers.Draws != 1 || st.GlassStaticOps != 1 {
+		t.Fatalf("the layer was not cached with its pane: %+v", st)
+	}
+	direct, _ := drawPaneLayer(t, false)
+	worst := 0
+	for y := 0; y < 120; y++ {
+		for x := 0; x < 160; x++ {
+			a, b := layered.At(x, y).(color.RGBA), direct.At(x, y).(color.RGBA)
+			for _, d := range []int{int(a.R) - int(b.R), int(a.G) - int(b.G), int(a.B) - int(b.B)} {
+				worst = max(worst, d, -d)
+			}
+		}
+	}
+	t.Logf("through the layer and directly differ by up to %d", worst)
+	if worst > 2 {
+		t.Errorf("the pane in the layer differs from the one drawn directly by up to %d", worst)
+	}
+}

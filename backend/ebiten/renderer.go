@@ -194,6 +194,7 @@ type Renderer struct {
 	// is the index of the first pane a plan found to need a live backdrop,
 	// or -1; whoever reads it sets it to -1 before the plan.
 	backdrops    backdropTracker
+	ownBackdrops backdropTracker
 	statics      []staticPane
 	staticNext   int
 	liveAt       int

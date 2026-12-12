@@ -696,7 +696,9 @@ func (r *Renderer) appendMaterial(l *render.List, op render.Op) {
 		q = g.Level
 	}
 
-	if s, ok := r.staticFor(r.curOp); ok && r.inLayer == 0 {
+	// Inside a layer only the panes of a layer with backdrops of its own
+	// have a decision; see planOwnBackdrops.
+	if s, ok := r.staticFor(r.curOp); ok {
 		// A picture blurred once lies behind it; see backdrop.go. No copy,
 		// no chain, and no area for the policy, which weighs what live
 		// glass costs.

@@ -32,8 +32,13 @@ import (
 //
 // # A layer with glass in it is not cached
 //
-// A glass material shows what lies behind it, and in a texture of its own
-// nothing does. Rather than draw the fallback, which would make a panel
+// Unless every pane in it lies over a picture inside the layer, so that its
+// backdrop is static and in the layer itself; see planOwnBackdrops. Then
+// the panes are drawn into the texture over that picture, blurred once, and
+// the layer is cached like any other.
+//
+// Otherwise a glass material shows what lies behind it, and in a texture of
+// its own nothing does. Rather than draw the fallback, which would make a panel
 // change its look for exactly as long as a page slides, such a layer is
 // drawn through: its operations go straight into the frame, mapped from
 // layer space into the frame by [throughSpace], and nothing is kept. It costs
@@ -74,6 +79,10 @@ type layerEntry struct {
 	// through is true for a layer with glass in it, which has no texture;
 	// see the section on it above.
 	through bool
+	// ownGlass is one more than the frame in which the glass in the layer
+	// was found to have static backdrops of its own, inside the layer; see
+	// planOwnBackdrops. Such a layer is cached all the same.
+	ownGlass uint64
 
 	ops    []render.Op
 	clips  []geom.Rect
@@ -308,15 +317,8 @@ func (r *Renderer) prepareLayers(l *render.List, ops []render.Op, off int, size 
 		if c.vis.IsEmpty() || c.w <= 0 || c.h <= 0 {
 			continue
 		}
-		e := r.layers[op.Image]
-		if e == nil {
-			if r.layers == nil {
-				r.layers = make(map[render.ImageID]*layerEntry)
-			}
-			e = &layerEntry{}
-			r.layers[op.Image] = e
-		}
-		if r.noLayerCache || needsBackdrop(l, sub) {
+		e := r.layerEntryOf(op.Image)
+		if r.noLayerCache || needsBackdrop(l, sub) && e.ownGlass != r.drawn+1 {
 			e.through, e.ready = true, r.drawn
 			if e.tex != nil {
 				e.tex.Deallocate()
@@ -339,6 +341,20 @@ func (r *Renderer) prepareLayers(l *render.List, ops []render.Op, off int, size 
 	}
 }
 
+// layerEntryOf returns the entry of the layer with key id, made if there is
+// none yet.
+func (r *Renderer) layerEntryOf(id render.ImageID) *layerEntry {
+	e := r.layers[id]
+	if e == nil {
+		if r.layers == nil {
+			r.layers = make(map[render.ImageID]*layerEntry)
+		}
+		e = &layerEntry{}
+		r.layers[id] = e
+	}
+	return e
+}
+
 // drawLayer draws ops into the texture of e, which is w by h pixels.
 func (r *Renderer) drawLayer(e *layerEntry, l *render.List, ops []render.Op, off, w, h int) {
 	if e.tex == nil || w > e.tw || h > e.th || 2*w*h < e.tw*e.th {
@@ -356,10 +372,16 @@ func (r *Renderer) drawLayer(e *layerEntry, l *render.List, ops []render.Op, off
 	r.flush()
 	dst, size := r.dst, r.frameSize
 	r.dst, r.frameSize = e.tex, geom.Size{W: float32(w), H: float32(h)}
+	// The panes of a layer with backdrops of its own look up their
+	// decisions from the start of the plan: the frame proper, drawn after
+	// it, looks them up from its own start again.
+	next := r.staticNext
+	r.staticNext = 0
 	r.inLayer++
 	r.drawOps(l, ops, off)
 	r.flush()
 	r.inLayer--
+	r.staticNext = next
 	r.dst, r.frameSize = dst, size
 
 	// A picture that was not resident is recorded with its stamp of zero, so

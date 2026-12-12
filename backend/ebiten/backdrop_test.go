@@ -121,8 +121,9 @@ func TestAPaneOverAPictureNeedsNoSceneTarget(t *testing.T) {
 	}
 }
 
-// TestAPaneInASlidingPageKeepsItsStaticBackdrop: drawn through, the page's
-// wallpaper moves with it and is the same blurred picture in every frame.
+// TestAPaneInASlidingPageKeepsItsStaticBackdrop: the page's wallpaper lies
+// in the page, so the page is cached with its pane drawn over the wallpaper
+// blurred once, and slides as one picture.
 func TestAPaneInASlidingPageKeepsItsStaticBackdrop(t *testing.T) {
 	r, _ := sceneRenderer(t, 800, 600)
 	id := wallpaper(t, r, 64, 48, 255)
@@ -136,13 +137,72 @@ func TestAPaneInASlidingPageKeepsItsStaticBackdrop(t *testing.T) {
 				Material: l.AddMaterial(paneGlass.Material()), Clip: l.CurrentClip(), Xform: inner})
 			l.EndLayer()
 		})
-		if i > 0 && trace != "static" {
-			// The first frame blurs the picture, once.
-			t.Errorf("frame %d at dx=%v ran %q, want one static composite", i, dx, trace)
+		// The first frame blurs the picture and draws the page into its
+		// texture, the pane over its static backdrop; then it is a quad.
+		if i == 0 && !strings.HasSuffix(trace, ",static") || i > 0 && trace != "" {
+			t.Errorf("frame %d at dx=%v ran %q", i, dx, trace)
 		}
 	}
-	if st := r.Stats(); st.GlassStaticBlurs != 1 {
+	st := r.Stats()
+	if st.GlassStaticBlurs != 1 {
 		t.Errorf("the wallpaper of a sliding page was blurred %d times", st.GlassStaticBlurs)
+	}
+	if st.Layers.Draws != 1 || st.Layers.Hits != 2 || st.Layers.Through != 0 {
+		t.Errorf("the sliding page was not cached: %+v", st.Layers)
+	}
+}
+
+// TestAZoomingAppWithGlassIsOnePicture is an app growing out of the dock: its
+// layer has the resolution of the screen and zooms, with panes over a photo
+// in it. It is drawn into its texture once, panes included, and the
+// movement is that texture.
+func TestAZoomingAppWithGlassIsOnePicture(t *testing.T) {
+	r, _ := sceneRenderer(t, 800, 600)
+	id := wallpaper(t, r, 64, 48, 255)
+	for i := range 20 {
+		s := 0.3 + 0.7*float32(i)/19
+		paneFrame(t, r, func(l *render.List) {
+			bounds := geom.Rc(0, 0, 800, 600)
+			parent := l.PushXform(geom.Scale(s, s))
+			inner := l.BeginLayer(1, bounds, parent, 1)
+			l.Add(render.Op{Kind: render.OpImage, Image: id, Bounds: bounds, Color: render.Color{R: 1, G: 1, B: 1, A: 1}, Clip: l.CurrentClip(), Xform: inner})
+			for _, x := range []float32{20, 300, 560} {
+				l.Add(render.Op{Kind: render.OpMaterial, Bounds: geom.Rc(x, 100, x+200, 500), CornerRadius: 16,
+					Material: l.AddMaterial(paneGlass.Material()), Clip: l.CurrentClip(), Xform: inner})
+			}
+			l.EndLayer()
+		})
+	}
+	st := r.Stats()
+	if st.Layers.Draws != 1 || st.Layers.Hits != 19 || st.Layers.Through != 0 {
+		t.Errorf("the zooming app was not one cached picture: %+v", st.Layers)
+	}
+	if st.GlassStaticBlurs != 1 || st.GlassStaticOps != 3 || st.GlassFullOps != 0 {
+		t.Errorf("the panes were not drawn once over one blur: %d blurs, %d static, %d live", st.GlassStaticBlurs, st.GlassStaticOps, st.GlassFullOps)
+	}
+}
+
+// TestAZoomingLayerWithALivePaneIsDrawnThrough: a pane over something that
+// is not a picture of the layer needs the screen behind it, and the layer is
+// drawn through as before, nothing of the attempt kept.
+func TestAZoomingLayerWithALivePaneIsDrawnThrough(t *testing.T) {
+	r, _ := sceneRenderer(t, 800, 600)
+	id := wallpaper(t, r, 64, 48, 255)
+	paneFrame(t, r, func(l *render.List) {
+		bounds := geom.Rc(0, 0, 800, 600)
+		addPicture(l, id, bounds)
+		parent := l.PushXform(geom.Scale(0.5, 0.5))
+		inner := l.BeginLayer(1, bounds, parent, 1)
+		l.Add(render.Op{Kind: render.OpMaterial, Bounds: geom.Rc(100, 100, 300, 200), CornerRadius: 16,
+			Material: l.AddMaterial(paneGlass.Material()), Clip: l.CurrentClip(), Xform: inner})
+		l.EndLayer()
+	})
+	st := r.Stats()
+	if st.Layers.Through != 1 || st.Layers.Draws != 0 {
+		t.Errorf("a layer whose pane shows the screen was cached: %+v", st.Layers)
+	}
+	if st.GlassStaticOps != 1 {
+		t.Errorf("the pane over the picture behind the layer: %d static", st.GlassStaticOps)
 	}
 }
 

@@ -275,7 +275,7 @@ func (r *Renderer) planBackdrops(l *render.List, ops []render.Op, off int) (live
 			sub := layerRange(ops, i)
 			c := r.composite(l, op, r.frameSize)
 			if !c.vis.IsEmpty() {
-				if r.noLayerCache || needsBackdrop(l, sub) {
+				if r.noLayerCache || needsBackdrop(l, sub) && !r.planOwnBackdrops(l, op, sub, off+i+1, c) {
 					prev, was := r.enterThrough(l, op)
 					if r.planBackdrops(l, sub, off+i+1) {
 						live = true
@@ -316,6 +316,40 @@ func (r *Renderer) planBackdrops(l *render.List, ops []render.Op, off int) (live
 		}
 	}
 	return live
+}
+
+// planOwnBackdrops plans the glass of the layer opened by op in the layer's
+// own space, as if the layer were a frame of its own, and reports whether
+// every pane in it has a static backdrop there: a picture inside the layer.
+// Such a layer is cached like one without glass, its panes drawn into its
+// texture over their static backdrops, and the panes' decisions stay in the
+// plan of the frame for drawLayer. Otherwise nothing of the attempt is kept
+// and the layer is drawn through.
+//
+// This is the app of a kiosk growing out of the dock or shrinking back into
+// it: a layer that zooms, with panes over a photo in it. Drawn through, the
+// panes broke every frame into dozens of batches; cached, the movement is
+// one textured quad a frame, and the panes look as they do at rest.
+func (r *Renderer) planOwnBackdrops(l *render.List, op render.Op, sub []render.Op, off int, c layerComposite) bool {
+	if r.noStatic || c.w <= 0 || c.h <= 0 {
+		return false
+	}
+	n, liveAt := len(r.statics), r.liveAt
+	saved, prev, was, size := r.backdrops, r.through, r.inThrough, r.frameSize
+	r.backdrops, r.inThrough = r.ownBackdrops, false
+	r.frameSize = geom.Size{W: float32(c.w), H: float32(c.h)}
+	r.backdrops.reset()
+	live := r.planBackdrops(l, sub, off)
+	r.ownBackdrops = r.backdrops
+	r.backdrops, r.through, r.inThrough, r.frameSize = saved, prev, was, size
+	r.liveAt = liveAt
+	if live {
+		r.statics = r.statics[:n]
+		return false
+	}
+	e := r.layerEntryOf(op.Image)
+	e.ownGlass = r.drawn + 1
+	return true
 }
 
 // opDevice is where op may draw in the frame's target, conservatively.
