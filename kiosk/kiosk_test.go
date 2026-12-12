@@ -142,6 +142,31 @@ func TestACompactWindowPushesThePagesOfTheList(t *testing.T) {
 	}
 }
 
+// A 7 inch panel at 1.5 is a regular window of 853 by 480 points: the list
+// beside the page is longer than the screen and scrolls to its last row.
+func TestTheListBesideThePageScrollsOnAShortScreen(t *testing.T) {
+	f := newKiosk(t, geom.Sz(853, 480), func(c *kiosk.Config) {
+		for _, title := range []string{"A", "B", "C", "D", "E"} {
+			c.Pages = append(c.Pages, kiosk.Page{Title: title, View: func(*gift.Context, *kiosk.Kiosk) gift.View { return ui.Text(title) }})
+		}
+	})
+	f.tap(t, "kiosk.dock.settings")
+	f.until(t, "the last row", f.shows("kiosk.row.appe"))
+	f.settle()
+	last := f.h.Find(gifttest.ByKey("kiosk.row.appe"))
+	if info := last.ScrollInfo(); info.MaxOffset <= 0 {
+		t.Fatalf("the list does not scroll: %+v", info)
+	}
+	if last.IsVisible() {
+		t.Fatal("the last row is in sight before the list scrolled")
+	}
+	last.ScrollIntoView()
+	f.settle()
+	if b := last.Bounds(); !last.IsVisible() || b.Max.Y > 480 {
+		t.Fatalf("the last row is not in sight after scrolling: %v", b)
+	}
+}
+
 func TestASecuredNetworkAsksForItsPasswordAgainWhenItIsWrong(t *testing.T) {
 	f := newKiosk(t, geom.Sz(1100, 720), nil)
 	f.tap(t, "kiosk.dock.settings")

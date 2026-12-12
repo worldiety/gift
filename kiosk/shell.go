@@ -302,7 +302,10 @@ func (k *Kiosk) settings(ctx *gift.Context, n *navigator, sc SizeClass) gift.Vie
 	}
 	sidebar := ui.VStack(
 		ui.Text(k.tr(txtSettings)).FontSize(28).Font(bold()).PaddingInsets(geom.Insets{Left: 20, Top: 8, Bottom: 8}),
-		gift.Component("kiosk.list", func(ctx *gift.Context) gift.View { return k.list(ctx, n, segs[0]) }),
+		// A component does not hand on the Flex of the list it builds: without
+		// the fill the stack gave the list all the height it asked for, past
+		// the bottom of a short screen, and it could not scroll.
+		fill{gift.Component("kiosk.list", func(ctx *gift.Context) gift.View { return k.list(ctx, n, segs[0]) })},
 	).Gap(0).Frame(320, geom.Unbounded()).Background(ui.ColorBackground)
 	return ui.HStack(
 		sidebar,
