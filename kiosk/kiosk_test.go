@@ -344,6 +344,33 @@ func TestAnAppOpensFromTheDockAndKeepsWhatItShowed(t *testing.T) {
 	}
 }
 
+// An app's backdrop reaches under the status bar and the home bar, as a
+// background reaches past the safe area on iPadOS; the app itself stays
+// between them.
+func TestTheBackdropOfAnAppReachesUnderTheBars(t *testing.T) {
+	f := newKiosk(t, geom.Sz(1100, 720), func(c *kiosk.Config) {
+		c.Apps = []kiosk.App{{
+			Title: "Photo",
+			View: func(*gift.Context, *kiosk.Kiosk) gift.View {
+				return ui.VStack(ui.Spacer()).Key("app.body").Flex(1)
+			},
+			Backdrop: func(*gift.Context, *kiosk.Kiosk) gift.View {
+				return ui.Box().Background(ui.RGB(120, 60, 30)).Key("app.backdrop")
+			},
+		}}
+	})
+	f.tap(t, "kiosk.dock.0")
+	f.settle()
+	bd := f.h.Find(gifttest.ByKey("app.backdrop")).Bounds()
+	if bd != geom.Rc(0, 0, 1100, 720) {
+		t.Errorf("the backdrop is %v, want the whole window", bd)
+	}
+	body := f.h.Find(gifttest.ByKey("app.body")).Bounds()
+	if body.Min.Y <= 0 || body.Max.Y >= 720 {
+		t.Errorf("the app is %v, want it between the status bar and the home bar", body)
+	}
+}
+
 func TestThePasscodeGuardsTheSwitchesOfControlCenter(t *testing.T) {
 	f := newKiosk(t, geom.Sz(1100, 720), func(c *kiosk.Config) { c.PIN = "1357"; c.Protect = kiosk.AreaNetwork })
 	f.pullDown(420)

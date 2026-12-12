@@ -204,6 +204,12 @@ type App struct {
 	// View builds the app. It has the screen between the status bar and
 	// the home bar, and draws its own background there.
 	View func(ctx *gift.Context, k *Kiosk) gift.View
+	// Backdrop, if set, is the background of the app on the whole screen,
+	// under the status bar and the home bar too, as a background reaches
+	// past the safe area on iOS and iPadOS: a photo, say, that the app lays
+	// its glass over. View stays between the bars and lies over it. Without
+	// a backdrop the bars lie on the background colour of the theme.
+	Backdrop func(ctx *gift.Context, k *Kiosk) gift.View
 }
 
 // GuidedAccess is how [Kiosk.StartGuidedAccess] keeps the kiosk on one app,

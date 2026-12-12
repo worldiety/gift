@@ -231,11 +231,25 @@ func (k *Kiosk) appView(i int, m metrics) gift.View {
 		a := k.cfg.Apps[i]
 		body = gift.Component(fmt.Sprintf("kiosk.app.%d", i), func(ctx *gift.Context) gift.View { return a.View(ctx, k) })
 	}
-	return ui.VStack(
+	v := ui.VStack(
 		ui.Box().Frame(1, m.status),
 		fill{body},
 		ui.Box().Frame(1, m.homeBar),
-	).Gap(0).Background(ui.ColorBackground)
+	).Gap(0)
+	return k.withBackdrop(i, v)
+}
+
+// withBackdrop lays v over the backdrop of app i on the whole screen, see
+// [App.Backdrop], or over the background colour of the theme.
+func (k *Kiosk) withBackdrop(i int, v ui.Stack) gift.View {
+	if i >= len(k.cfg.Apps) || k.cfg.Apps[i].Backdrop == nil {
+		return v.Background(ui.ColorBackground)
+	}
+	a := k.cfg.Apps[i]
+	return ui.ZStack(
+		fill{gift.Component(fmt.Sprintf("kiosk.backdrop.%d", i), func(ctx *gift.Context) gift.View { return a.Backdrop(ctx, k) })},
+		fill{v},
+	).Align(geom.TopLeading).Background(ui.ColorBackground)
 }
 
 // The durations of an app growing out of the dock, shrinking back, and

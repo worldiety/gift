@@ -129,12 +129,12 @@ func (k *Kiosk) guidedView(g guidedState, ending bool, asking string, center ccR
 	if g.statusBar {
 		top = m.status
 	}
-	kids := []gift.View{fill{ui.VStack(
+	kids := []gift.View{fill{k.withBackdrop(g.app, ui.VStack(
 		ui.Box().Frame(1, top),
 		fill{gift.Component(fmt.Sprintf("kiosk.guided.%d", g.app), func(ctx *gift.Context) gift.View {
 			return k.cfg.Apps[g.app].View(ctx, k)
 		})},
-	).Gap(0).Background(ui.ColorBackground)}}
+	).Gap(0))}}
 	if g.statusBar {
 		kids = append(kids, fill{ui.VStack(gift.Component("kiosk.status", func(ctx *gift.Context) gift.View {
 			return k.statusBar(ctx, m, k.cfg.Apps[g.app].Dark)
