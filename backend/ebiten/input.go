@@ -137,6 +137,24 @@ type inputBridge struct {
 	wheelBuf    []wheelSample
 	wheelSeen   bool
 
+	// focused says whether the window has the keyboard focus; nil reads as
+	// focused. Where it is set, a window without the focus gets no mouse
+	// moves, and the hover it had is cleared once, on the tick it loses the
+	// focus.
+	//
+	// The cursor is polled and not delivered: on X11 it is read with
+	// XQueryPointer, which answers relative to the window whether or not
+	// another window covers it. Without this check a window under another
+	// one lit up whatever the cursor passed over in the window on top, while
+	// the presses, which the display server delivers only to the window under
+	// the cursor, never arrived. Presses and the wheel are left alone for the
+	// same reason: they reach a window only when it is really under the
+	// cursor, and the click that focuses a window must not be swallowed.
+	//
+	// unfocused remembers that the loss of the focus was handled.
+	focused   func() bool
+	unfocused bool
+
 	// noMouse is [Config.NoMouse].
 	noMouse bool
 
@@ -454,7 +472,20 @@ func (b *inputBridge) pollMouse(now time.Duration) {
 		b.parked, b.parkedPos = true, pos
 		return
 	}
+	moves := true
+	if b.focused != nil && !b.focused() {
+		moves = false
+		if !b.unfocused {
+			// A press in progress ends without a release, and the hover
+			// goes; see [gift.App.PointerCancel].
+			b.unfocused = true
+			b.app.PointerCancel(gift.MousePointer)
+		}
+	} else {
+		b.unfocused = false
+	}
 	switch {
+	case !moves:
 	case b.parked && pos == b.parkedPos:
 		// Where the last touch left it: no hover, no arrows, nothing a
 		// moved mouse would bring up.
