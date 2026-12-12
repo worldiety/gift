@@ -3,6 +3,7 @@ package ebiten
 import (
 	"math"
 	"testing"
+	"time"
 
 	eb "github.com/hajimehoshi/ebiten/v2"
 
@@ -479,5 +480,63 @@ func TestSetDensityReplacesTheDensityWhileTheProgramRuns(t *testing.T) {
 	g.LayoutF(1920, 1200)
 	if app.Density() != 2 || g.w != 960 {
 		t.Fatalf("after SetDensity(0): density %v, viewport %d", app.Density(), g.w)
+	}
+}
+
+// TestPollMouseIgnoresTheCursorOfAnUnfocusedWindow is the window under
+// another one: the cursor is still read relative to it, but nothing it passes
+// over may light up. The hover it had goes once, on the tick the focus goes,
+// and comes back with the first tick that has the focus again.
+func TestPollMouseIgnoresTheCursorOfAnUnfocusedWindow(t *testing.T) {
+	ka := newKeyboardApp(t)
+	b := newInputBridge(ka.app)
+	focused := true
+	b.focused = func() bool { return focused }
+	x := 20.0
+	b.cursor = func() (float64, float64) { return x, 20 }
+	b.wheel = func() (float64, float64) { return 0, 0 }
+
+	count := func(kind gift.EventKind) int {
+		n := 0
+		for _, e := range ka.events {
+			if e.Kind == kind {
+				n++
+			}
+		}
+		return n
+	}
+	tick := func(now time.Duration) {
+		ka.events = ka.events[:0]
+		ka.app.BeginInput(now)
+		b.pollMouse(now)
+	}
+
+	tick(1)
+	if count(gift.EventPointerEnter) != 1 || count(gift.EventPointerMove) != 1 {
+		t.Fatalf("a focused window: %d enters and %d moves, want 1 and 1; this test asserts nothing",
+			count(gift.EventPointerEnter), count(gift.EventPointerMove))
+	}
+
+	focused = false
+	x = 40
+	tick(2)
+	if n := count(gift.EventPointerLeave); n != 1 {
+		t.Errorf("the tick that lost the focus delivered %d leaves, want 1: the hover stays lit", n)
+	}
+	if n := count(gift.EventPointerMove); n != 0 {
+		t.Errorf("the tick that lost the focus delivered %d moves, want none", n)
+	}
+
+	x = 60
+	tick(3)
+	if n := len(ka.events); n != 0 {
+		t.Errorf("a cursor moving over an unfocused window delivered %d events, want none: %v", n, ka.events)
+	}
+
+	focused = true
+	tick(4)
+	if count(gift.EventPointerEnter) != 1 || count(gift.EventPointerMove) != 1 {
+		t.Errorf("the window got the focus back: %d enters and %d moves, want 1 and 1",
+			count(gift.EventPointerEnter), count(gift.EventPointerMove))
 	}
 }

@@ -618,6 +618,10 @@ func newSession(app *gift.App, cfg Config) (*session, error) {
 			// first update may add the rest. See drop.go.
 			app.SetDropCapabilities(gift.DropCapabilities{Kinds: gift.DropFile})
 		}
+		if !cfg.NoMouse && !mobilePlatform {
+			// See [inputBridge.focused].
+			g.input.focused = eb.IsFocused
+		}
 		if !cfg.NoMouse {
 			// Here, on the main thread, which AppKit wants for its event
 			// monitor; Run is on it, because RunGame has to be.
