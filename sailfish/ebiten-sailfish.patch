@@ -1,0 +1,1252 @@
+diff --git a/exp/textinput/api_linbsd.go b/exp/textinput/api_linbsd.go
+index b02cbd6..4621e11 100644
+--- a/exp/textinput/api_linbsd.go
++++ b/exp/textinput/api_linbsd.go
+@@ -12,7 +12,7 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
+-//go:build (freebsd || (linux && !android) || netbsd) && !nintendosdk && !playstation5
++//go:build (freebsd || (linux && !android && !sailfish) || netbsd) && !nintendosdk && !playstation5
+ 
+ package textinput
+ 
+diff --git a/exp/textinput/diffsender.go b/exp/textinput/diffsender.go
+index 5c2f6f3..fd01dee 100644
+--- a/exp/textinput/diffsender.go
++++ b/exp/textinput/diffsender.go
+@@ -62,6 +62,23 @@ func (d *diffSender) reset(value string) {
+ 	d.committedThisSession = false
+ }
+ 
++// resetCommitted records that the platform buffer was reseeded with value, the
++// caret at caretInBytes, for a session that has already been handed a commit.
++// The edits reported from now on are diffed against value, as reset does, but
++// belong to the session after that commit, whose surrounding text is what the
++// commit leaves behind: they are expressed relative to the caret, as the edits
++// that follow a commit sent by trySend are.
++//
++// A reseed can be stale this way when the platform applies it after edits of
++// the previous generation were already diffed into a commit for the session
++// the seed is for.
++func (d *diffSender) resetCommitted(value string, caretInBytes int) {
++	d.reset(value)
++	d.committedValue = value
++	d.committedCaretInBytes = caretInBytes
++	d.committedThisSession = true
++}
++
+ // baseline returns the text the buffer's snapshots are diffed against and the
+ // caret within it: session s's surrounding text until s commits, and the buffer
+ // that commit left behind afterwards.
+diff --git a/exp/textinput/hoststate.go b/exp/textinput/hoststate.go
+new file mode 100644
+index 0000000..d590bae
+--- /dev/null
++++ b/exp/textinput/hoststate.go
+@@ -0,0 +1,44 @@
++// Copyright 2026 The Ebitengine Authors
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package textinput
++
++// admitHostState admits a state a host-driven platform text buffer reported
++// for generation (see seedGate), and switches sender's diff baseline when the
++// state is the first one reported for the latest seed. It reports whether the
++// state is to be delivered.
++//
++// The seed is applied asynchronously, so by the time the platform applies it,
++// states of the previous generation may already have been diffed into a commit
++// for the session the seed is for. The seed then holds the field as it was
++// before that commit, and the edits reported against it belong to the session
++// after the commit: the baseline switches to the seed, but the edits stay
++// relative to the caret (see diffSender.resetCommitted). Diffing them as the
++// seeded session's own edits would hand the next session absolute offsets into
++// a text it does not have.
++func admitHostState(gate *seedGate, sender *diffSender, events *textInputEvents, generation int) bool {
++	resetBaseline, ok := gate.admit(generation)
++	if !ok {
++		return false
++	}
++	if !resetBaseline {
++		return true
++	}
++	if events.sessionHasCommit() {
++		sender.resetCommitted(gate.pendingValue, gate.pendingCaretInBytes)
++	} else {
++		sender.reset(gate.pendingValue)
++	}
++	return true
++}
+diff --git a/exp/textinput/hoststate_test.go b/exp/textinput/hoststate_test.go
+new file mode 100644
+index 0000000..a309d8b
+--- /dev/null
++++ b/exp/textinput/hoststate_test.go
+@@ -0,0 +1,185 @@
++// Copyright 2026 The Ebitengine Authors
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package textinput
++
++import "testing"
++
++// hostSim drives the host-driven path (textinput_hostdriver.go) without a
++// platform: Start records a seed and opens a session, and the platform's states
++// go through admitHostState as in textInputImpl.handleState.
++type hostSim struct {
++	t      *testing.T
++	events textInputEvents
++	sender diffSender
++	gate   seedGate
++	legacy bool
++	tick   int64
++}
++
++func newHostSim(t *testing.T) *hostSim {
++	m := &hostSim{t: t, tick: 10}
++	m.events.tick = func() int64 { return m.tick }
++	m.sender.events = &m.events
++	return m
++}
++
++// start is the program starting a session: the seed's generation is returned
++// and the host applies it later.
++func (m *hostSim) start(before, after string) (*session, int) {
++	gen := m.gate.startWithCaret(before+after, len(before))
++	ch, end := m.events.start()
++	s := &session{ch: ch, end: end, events: &m.events, textBeforeCaret: before, textAfterCaret: after}
++	m.events.setActiveSession(s)
++	return s, gen
++}
++
++// report is the host reporting its buffer: text with the caret at caret (UTF-16
++// units, ASCII here), composing or not.
++func (m *hostSim) report(text string, caret int, composing bool, gen int) {
++	if !admitHostState(&m.gate, &m.sender, &m.events, gen) {
++		return
++	}
++	kind := commitRegular
++	if composing {
++		kind = commitNone
++	}
++	handlePlatformState(&m.events, &m.sender, &m.legacy, text, caret, caret, true, kind, false)
++}
++
++// update is the program's tick: the session drains its states, and a commit is
++// applied to the field, which the next session is seeded with.
++func (m *hostSim) update(s *session) (field string, committed bool) {
++	m.t.Helper()
++	m.tick++
++	if err := s.Update(); err != nil {
++		m.t.Fatal(err)
++	}
++	if !s.IsCommitted() {
++		return "", false
++	}
++	c := s.Commit()
++	b, a := c.SurroundingText() // panicked before admitHostState kept the caret relation
++	return b + c.Text() + a, true
++}
++
++// TestHostStaleReseedAfterCommit is a held backspace racing a reseed: the host
++// applies the seed of the session that already got the next deletion, and the
++// deletion after that is reported against the stale seed. Each backspace must
++// delete exactly one character, and nothing may panic.
++func TestHostStaleReseedAfterCommit(t *testing.T) {
++	m := newHostSim(t)
++	sN, gN := m.start("hello", "")
++	m.report("hello", 5, false, gN) // the host applied the seed
++
++	m.report("hell", 4, false, gN) // backspace 1
++	field, ok := m.update(sN)
++	if !ok || field != "hell" {
++		t.Fatalf("after backspace 1: %q, %t; want \"hell\", true", field, ok)
++	}
++
++	sN1, gN1 := m.start(field, "") // queued to the host's UI thread
++	m.report("hel", 3, false, gN)  // backspace 2, before the host applied N+1
++	// The host applies the seed of N+1, "hell", which is stale by now.
++	m.report("hel", 3, false, gN1) // backspace 3, against the stale seed
++
++	field, ok = m.update(sN1)
++	if !ok || field != "hel" {
++		t.Fatalf("after backspace 2: %q, %t; want \"hel\", true", field, ok)
++	}
++	sN2, _ := m.start(field, "")
++	field, ok = m.update(sN2)
++	if !ok || field != "he" {
++		t.Fatalf("after backspace 3: %q, %t; want \"he\", true", field, ok)
++	}
++}
++
++// TestHostStaleReseedInsertion is the same race with typing: the letter typed
++// against the stale seed goes where the caret is, not to an absolute offset of
++// the stale text.
++func TestHostStaleReseedInsertion(t *testing.T) {
++	m := newHostSim(t)
++	sN, gN := m.start("ab", "")
++	m.report("ab", 2, false, gN)
++
++	m.report("abc", 3, false, gN)
++	field, _ := m.update(sN)
++	sN1, gN1 := m.start(field, "")  // "abc"
++	m.report("abcd", 4, false, gN)  // before the host applied N+1
++	m.report("abce", 4, false, gN1) // after it applied the stale "abc"
++
++	field, _ = m.update(sN1)
++	sN2, _ := m.start(field, "")
++	field, ok := m.update(sN2)
++	if !ok || field != "abcde" {
++		t.Fatalf("field %q, %t; want \"abcde\", true", field, ok)
++	}
++}
++
++// TestHostPreeditAfterCommitSurvivesReseed is a letter typed in predictive mode
++// right after the input method committed a word: the host keeps its preedit
++// through the reseed that follows the commit and reports it under the new
++// generation (see GiftView::startTextInput), and the next letter extends the
++// word rather than replacing it.
++func TestHostPreeditAfterCommitSurvivesReseed(t *testing.T) {
++	m := newHostSim(t)
++	sN, gN := m.start("", "")
++	m.report("", 0, false, gN)
++	m.report("hello", 5, true, gN)
++	m.report("hello ", 6, false, gN) // the input method commits "hello "
++	m.report("hello w", 7, true, gN) // and "w" starts the next word
++
++	field, ok := m.update(sN)
++	if !ok || field != "hello " {
++		t.Fatalf("field %q, %t; want \"hello \", true", field, ok)
++	}
++	sN1, gN1 := m.start(field, "")
++	if _, ok := m.update(sN1); ok {
++		t.Fatal("unexpected commit")
++	}
++	if got := sN1.Composition().text; got != "w" {
++		t.Fatalf("composition %q, want \"w\"", got)
++	}
++
++	// The host keeps the preedit and reports its buffer for the new seed.
++	m.report("hello w", 7, true, gN1)
++	m.report("hello wo", 8, true, gN1) // the next letter
++	if _, ok := m.update(sN1); ok {
++		t.Fatal("unexpected commit")
++	}
++	if got := sN1.Composition().text; got != "wo" {
++		t.Fatalf("composition %q, want \"wo\"", got)
++	}
++}
++
++// TestSessionClampsAbsoluteReplacement: a replacement outside the session's
++// text never makes Commit.SurroundingText slice out of range.
++func TestSessionClampsAbsoluteReplacement(t *testing.T) {
++	var events textInputEvents
++	events.tick = func() int64 { return 1 }
++	ch, end := events.start()
++	s := &session{ch: ch, end: end, events: &events, textBeforeCaret: "hel", textAfterCaret: ""}
++	events.setActiveSession(s)
++	events.send(textInputState{Text: "", ReplacementStartInBytes: 3, ReplacementEndInBytes: 4, CommitKind: commitRegular})
++	if err := s.Update(); err != nil {
++		t.Fatal(err)
++	}
++	if !s.IsCommitted() {
++		t.Fatal("not committed")
++	}
++	b, a := s.Commit().SurroundingText()
++	if b != "hel" || a != "" {
++		t.Errorf("SurroundingText() = %q, %q; want \"hel\", \"\"", b, a)
++	}
++}
+diff --git a/exp/textinput/seedgate.go b/exp/textinput/seedgate.go
+index 76335ce..e1b7cb7 100644
+--- a/exp/textinput/seedgate.go
++++ b/exp/textinput/seedgate.go
+@@ -25,12 +25,24 @@ type seedGate struct {
+ 	abandoned     int
+ 	pendingValue  string
+ 	baselineReset bool
++
++	// pendingCaretInBytes is the caret the pending seed puts in the buffer,
++	// in bytes of pendingValue.
++	pendingCaretInBytes int
+ }
+ 
+-// start records value as the next seed and returns its generation.
++// start records value as the next seed, with the caret at its end, and
++// returns its generation.
+ func (g *seedGate) start(value string) int {
++	return g.startWithCaret(value, len(value))
++}
++
++// startWithCaret records value as the next seed, with the caret at
++// caretInBytes, and returns its generation.
++func (g *seedGate) startWithCaret(value string, caretInBytes int) int {
+ 	g.generation++
+ 	g.pendingValue = value
++	g.pendingCaretInBytes = min(max(caretInBytes, 0), len(value))
+ 	g.baselineReset = false
+ 	return g.generation
+ }
+diff --git a/exp/textinput/session.go b/exp/textinput/session.go
+index a3c11aa..02a92a9 100644
+--- a/exp/textinput/session.go
++++ b/exp/textinput/session.go
+@@ -198,6 +198,13 @@ func (s *session) Update() error {
+ 				case replStart == noReplacement || replEnd == noReplacement:
+ 					replStart = preLen
+ 					replEnd = preLen
++				default:
++					// A range diffed against a buffer the platform held for
++					// another target can lie outside this session's text;
++					// Commit.SurroundingText must never slice out of range.
++					total := preLen + len(s.textAfterCaret)
++					replStart = min(max(replStart, 0), total)
++					replEnd = min(max(replEnd, replStart), total)
+ 				}
+ 				s.commitKind = st.CommitKind
+ 				s.commit = Commit{
+diff --git a/exp/textinput/textinput.go b/exp/textinput/textinput.go
+index fee2553..5adf82d 100644
+--- a/exp/textinput/textinput.go
++++ b/exp/textinput/textinput.go
+@@ -472,6 +472,15 @@ func (s *textInputEvents) start() (ch chan textInputState, endFunc func()) {
+ 	return s.ch, s.end
+ }
+ 
++// sessionHasCommit reports whether the session the events were last started
++// for has been handed a commit: a queued one was flushed into its channel, or
++// one sent while it was open ended it.
++func (s *textInputEvents) sessionHasCommit() bool {
++	s.m.Lock()
++	defer s.m.Unlock()
++	return s.ch == nil || s.sessionCommitted
++}
++
+ // isOpen reports whether text inputting is in progress, including by the
+ // deprecated Field, which registers no session.
+ func (s *textInputEvents) isOpen() bool {
+diff --git a/exp/textinput/textinput_android.go b/exp/textinput/textinput_hostdriver.go
+similarity index 95%
+rename from exp/textinput/textinput_android.go
+rename to exp/textinput/textinput_hostdriver.go
+index 7565316..a1054ba 100644
+--- a/exp/textinput/textinput_android.go
++++ b/exp/textinput/textinput_hostdriver.go
+@@ -12,6 +12,8 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
++//go:build android || (linux && sailfish)
++
+ package textinput
+ 
+ import (
+@@ -73,7 +75,7 @@ func (t *textInputImpl) Start(bounds image.Rectangle, textBeforeCaret, textAfter
+ 	bounds = caretBoundsInClientNativePixels(bounds)
+ 	value := textBeforeCaret + textAfterCaret
+ 	caret := max(convertByteCountToUTF16Count(textBeforeCaret, len(textBeforeCaret)), 0)
+-	generation := t.recordStart(value)
++	generation := t.recordStart(value, len(textBeforeCaret))
+ 
+ 	ch, end := t.events.start()
+ 
+@@ -89,13 +91,13 @@ func (t *textInputImpl) Start(bounds image.Rectangle, textBeforeCaret, textAfter
+ // diff baseline is not switched here: until the platform applies the seed, the
+ // buffer still holds the previous target, whose states keep flowing through
+ // the sender (see seedGate).
+-func (t *textInputImpl) recordStart(value string) int {
++func (t *textInputImpl) recordStart(value string, caretInBytes int) int {
+ 	t.mu.Lock()
+ 	defer t.mu.Unlock()
+ 
+ 	t.active = true
+ 	t.closedTicks = 0
+-	return t.gate.start(value)
++	return t.gate.startWithCaret(value, caretInBytes)
+ }
+ 
+ // onState handles a state reported by the platform text buffer.
+@@ -122,13 +124,9 @@ func (t *textInputImpl) handleState(text string, selectionStartInUTF16, selectio
+ 	t.mu.Lock()
+ 	defer t.mu.Unlock()
+ 
+-	resetBaseline, ok := t.gate.admit(generation)
+-	if !ok {
++	if !admitHostState(&t.gate, &t.sender, t.events, generation) {
+ 		return false
+ 	}
+-	if resetBaseline {
+-		t.sender.reset(t.gate.pendingValue)
+-	}
+ 
+ 	// The selection does not track the preedit on a virtual keyboard; see
+ 	// compositionSelectionInBytes.
+diff --git a/exp/textinput/textinput_linbsd.go b/exp/textinput/textinput_linbsd.go
+index b2e17ad..a13d44e 100644
+--- a/exp/textinput/textinput_linbsd.go
++++ b/exp/textinput/textinput_linbsd.go
+@@ -12,7 +12,7 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
+-//go:build (freebsd || (linux && !android) || netbsd) && !nintendosdk && !playstation5
++//go:build (freebsd || (linux && !android && !sailfish) || netbsd) && !nintendosdk && !playstation5
+ 
+ package textinput
+ 
+diff --git a/exp/textinput/virtualkeyboard_other.go b/exp/textinput/virtualkeyboard_other.go
+index 98f4aee..a28b260 100644
+--- a/exp/textinput/virtualkeyboard_other.go
++++ b/exp/textinput/virtualkeyboard_other.go
+@@ -12,7 +12,7 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
+-//go:build !android && !ios
++//go:build !android && !ios && !(linux && sailfish)
+ 
+ package textinput
+ 
+diff --git a/internal/graphicsdriver/opengl/graphics_linbsd.go b/internal/graphicsdriver/opengl/graphics_linbsd.go
+index cd0ade6..2ebb63b 100644
+--- a/internal/graphicsdriver/opengl/graphics_linbsd.go
++++ b/internal/graphicsdriver/opengl/graphics_linbsd.go
+@@ -12,7 +12,7 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
+-//go:build (freebsd || linux || netbsd) && !android && !nintendosdk && !playstation5
++//go:build (freebsd || linux || netbsd) && !android && !sailfish && !nintendosdk && !playstation5
+ 
+ package opengl
+ 
+diff --git a/internal/graphicsdriver/opengl/graphics_mobile.go b/internal/graphicsdriver/opengl/graphics_mobile.go
+index 4b2587e..d1a68da 100644
+--- a/internal/graphicsdriver/opengl/graphics_mobile.go
++++ b/internal/graphicsdriver/opengl/graphics_mobile.go
+@@ -12,7 +12,7 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
+-//go:build android || ios
++//go:build android || ios || (linux && sailfish)
+ 
+ package opengl
+ 
+diff --git a/internal/graphicsdriver/opengl/graphics_sailfish.go b/internal/graphicsdriver/opengl/graphics_sailfish.go
+new file mode 100644
+index 0000000..27033f7
+--- /dev/null
++++ b/internal/graphicsdriver/opengl/graphics_sailfish.go
+@@ -0,0 +1,78 @@
++// Copyright 2026 The Ebitengine Authors
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++//go:build linux && sailfish
++
++package opengl
++
++import (
++	"github.com/hajimehoshi/ebiten/v2/internal/graphicsdriver"
++	"github.com/hajimehoshi/ebiten/v2/internal/graphicsdriver/opengl/gl"
++)
++
++// hostStateTakenOver reports whether TakeOverHostState has run once, which
++// was a full Reset that loaded the GL functions. Rendering thread only.
++var hostStateTakenOver bool
++
++// TakeOverHostState prepares the context for a frame after a host that shares
++// it drew with it (Qt Quick's scene graph). It runs before every frame.
++//
++// Unlike Reset, it keeps Ebitengine's own objects (the vertex array, the
++// vertex and index buffers, the uniform locations): the host only changes
++// bindings and capabilities, which a Qt host restores to their defaults
++// (QQuickWindow::resetOpenGLState) and never deletes Ebitengine's objects. It
++// forgets every cached binding, re-reads GL_FRAMEBUFFER_BINDING as the screen
++// framebuffer (the host may have recreated its FBO), and binds the vertex array
++// and its buffers again: resetOpenGLState unbinds GL_ELEMENT_ARRAY_BUFFER, which
++// detaches it from whichever vertex array is bound at that moment, and may
++// reset the attribute pointers of that vertex array too.
++func (g *Graphics) TakeOverHostState() error {
++	if !hostStateTakenOver {
++		// The first frame: Reset loads the GL functions and sets everything
++		// up; there are no objects to keep yet.
++		if err := g.Reset(); err != nil {
++			return err
++		}
++		hostStateTakenOver = true
++		return nil
++	}
++
++	c := &g.context
++	c.lastTexture = 0
++	c.lastRenderbuffer = 0
++	c.lastFramebuffer = invalidFramebuffer
++	c.lastViewportWidth = 0
++	c.lastViewportHeight = 0
++	c.lastBlend = graphicsdriver.Blend{}
++	c.ctx.Enable(gl.BLEND)
++	c.ctx.Enable(gl.SCISSOR_TEST)
++	c.blend(graphicsdriver.BlendSourceOver)
++	c.screenFramebuffer = framebufferNative(c.ctx.GetInteger(gl.FRAMEBUFFER_BINDING))
++
++	// The next useProgram calls glUseProgram and glActiveTexture again and
++	// uploads the uniforms anew.
++	s := &g.state
++	s.lastProgram = 0
++	c.ctx.UseProgram(0)
++
++	if s.vertexArray != 0 {
++		c.ctx.BindVertexArray(s.vertexArray)
++		c.ctx.BindBuffer(gl.ARRAY_BUFFER, uint32(s.arrayBuffer))
++		c.ctx.BindBuffer(gl.ELEMENT_ARRAY_BUFFER, uint32(s.elementArrayBuffer))
++		if s.arrayBuffer != 0 {
++			theArrayBufferLayout.enable(c)
++		}
++	}
++	return nil
++}
+diff --git a/internal/ui/api_linbsd.go b/internal/ui/api_linbsd.go
+index 84db6ec..25fedec 100644
+--- a/internal/ui/api_linbsd.go
++++ b/internal/ui/api_linbsd.go
+@@ -12,7 +12,7 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
+-//go:build (freebsd || (linux && !android) || netbsd) && !nintendosdk && !playstation5
++//go:build (freebsd || (linux && !android && !sailfish) || netbsd) && !nintendosdk && !playstation5
+ 
+ package ui
+ 
+diff --git a/internal/ui/export_glfw_test.go b/internal/ui/export_glfw_test.go
+index 93b7816..2d07a08 100644
+--- a/internal/ui/export_glfw_test.go
++++ b/internal/ui/export_glfw_test.go
+@@ -12,7 +12,7 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
+-//go:build !android && !ios && !js && !nintendosdk && !playstation5
++//go:build !android && !ios && !js && !nintendosdk && !playstation5 && !(linux && sailfish)
+ 
+ package ui
+ 
+diff --git a/internal/ui/input_glfw.go b/internal/ui/input_glfw.go
+index 3d2754d..fa3de44 100644
+--- a/internal/ui/input_glfw.go
++++ b/internal/ui/input_glfw.go
+@@ -12,7 +12,7 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
+-//go:build !android && !ios && !js && !nintendosdk && !playstation5
++//go:build !android && !ios && !js && !nintendosdk && !playstation5 && !(linux && sailfish)
+ 
+ package ui
+ 
+diff --git a/internal/ui/input_mobile.go b/internal/ui/input_mobile.go
+index 0c4af75..bc4ffd2 100644
+--- a/internal/ui/input_mobile.go
++++ b/internal/ui/input_mobile.go
+@@ -12,7 +12,7 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
+-//go:build android || ios
++//go:build android || ios || (linux && sailfish)
+ 
+ package ui
+ 
+diff --git a/internal/ui/keys_glfw.go b/internal/ui/keys_glfw.go
+index abcfb91..900cb9e 100644
+--- a/internal/ui/keys_glfw.go
++++ b/internal/ui/keys_glfw.go
+@@ -14,7 +14,7 @@
+ 
+ // Code generated by genkeys.go using 'go generate'. DO NOT EDIT.
+ 
+-//go:build !android && !ios && !js && !nintendosdk && !playstation5
++//go:build !android && !ios && !js && !nintendosdk && !playstation5 && !(linux && sailfish)
+ 
+ package ui
+ 
+diff --git a/internal/ui/monitor_glfw.go b/internal/ui/monitor_glfw.go
+index ca2c3bc..60947e1 100644
+--- a/internal/ui/monitor_glfw.go
++++ b/internal/ui/monitor_glfw.go
+@@ -12,7 +12,7 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
+-//go:build !android && !ios && !js && !nintendosdk && !playstation5
++//go:build !android && !ios && !js && !nintendosdk && !playstation5 && !(linux && sailfish)
+ 
+ package ui
+ 
+diff --git a/internal/ui/textinput_android.go b/internal/ui/textinput_hostdriver.go
+similarity index 99%
+rename from internal/ui/textinput_android.go
+rename to internal/ui/textinput_hostdriver.go
+index ab7795c..1cc1736 100644
+--- a/internal/ui/textinput_android.go
++++ b/internal/ui/textinput_hostdriver.go
+@@ -12,6 +12,8 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
++//go:build android || (linux && sailfish)
++
+ package ui
+ 
+ import (
+diff --git a/internal/ui/textinput_linbsd.go b/internal/ui/textinput_linbsd.go
+index c3651ad..00daf72 100644
+--- a/internal/ui/textinput_linbsd.go
++++ b/internal/ui/textinput_linbsd.go
+@@ -12,7 +12,7 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
+-//go:build (freebsd || (linux && !android) || netbsd) && !nintendosdk && !playstation5
++//go:build (freebsd || (linux && !android && !sailfish) || netbsd) && !nintendosdk && !playstation5
+ 
+ package ui
+ 
+diff --git a/internal/ui/ui_desktop.go b/internal/ui/ui_desktop.go
+index 2a9655e..5f0f977 100644
+--- a/internal/ui/ui_desktop.go
++++ b/internal/ui/ui_desktop.go
+@@ -12,7 +12,7 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
+-//go:build !android && !ios && !js && !nintendosdk && !playstation5
++//go:build !android && !ios && !js && !nintendosdk && !playstation5 && !(linux && sailfish)
+ 
+ package ui
+ 
+diff --git a/internal/ui/ui_fbdev.go b/internal/ui/ui_fbdev.go
+index dd44c59..1fdb7e4 100644
+--- a/internal/ui/ui_fbdev.go
++++ b/internal/ui/ui_fbdev.go
+@@ -12,7 +12,7 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
+-//go:build linux && !android && !nintendosdk && !playstation5
++//go:build linux && !android && !sailfish && !nintendosdk && !playstation5
+ 
+ package ui
+ 
+diff --git a/internal/ui/ui_glfw.go b/internal/ui/ui_glfw.go
+index 1593914..2fb7480 100644
+--- a/internal/ui/ui_glfw.go
++++ b/internal/ui/ui_glfw.go
+@@ -12,7 +12,7 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
+-//go:build !android && !ios && !js && !nintendosdk && !playstation5
++//go:build !android && !ios && !js && !nintendosdk && !playstation5 && !(linux && sailfish)
+ 
+ package ui
+ 
+diff --git a/internal/ui/ui_glfw_test.go b/internal/ui/ui_glfw_test.go
+index 8fbe431..5a34cd5 100644
+--- a/internal/ui/ui_glfw_test.go
++++ b/internal/ui/ui_glfw_test.go
+@@ -12,7 +12,7 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
+-//go:build !android && !ios && !js && !nintendosdk && !playstation5
++//go:build !android && !ios && !js && !nintendosdk && !playstation5 && !(linux && sailfish)
+ 
+ package ui_test
+ 
+diff --git a/internal/ui/ui_linbsd.go b/internal/ui/ui_linbsd.go
+index a85fcdb..5ffcdd3 100644
+--- a/internal/ui/ui_linbsd.go
++++ b/internal/ui/ui_linbsd.go
+@@ -12,7 +12,7 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
+-//go:build (freebsd || (linux && !android) || netbsd) && !nintendosdk && !playstation5
++//go:build (freebsd || (linux && !android && !sailfish) || netbsd) && !nintendosdk && !playstation5
+ 
+ package ui
+ 
+diff --git a/internal/ui/ui_mobile.go b/internal/ui/ui_mobile.go
+index ba743db..943d0a6 100644
+--- a/internal/ui/ui_mobile.go
++++ b/internal/ui/ui_mobile.go
+@@ -12,7 +12,7 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
+-//go:build android || ios
++//go:build android || ios || (linux && sailfish)
+ 
+ package ui
+ 
+@@ -38,6 +38,11 @@ var (
+ 
+ 	// renderEndCh receives when updating finishes.
+ 	renderEndCh = make(chan struct{})
++
++	// beforeRender, if set, is called by Update on the rendering thread before
++	// a frame is rendered. A platform whose host owns the graphics context sets
++	// it to take over the state the host left behind.
++	beforeRender func(u *UserInterface) error
+ )
+ 
+ func (u *UserInterface) init() error {
+@@ -69,6 +74,12 @@ func (u *UserInterface) Update() error {
+ 		return err
+ 	}
+ 
++	if beforeRender != nil {
++		if err := beforeRender(u); err != nil {
++			return err
++		}
++	}
++
+ 	ctx, cancel := stdcontext.WithCancel(stdcontext.Background())
+ 	defer cancel()
+ 
+diff --git a/internal/ui/ui_notfbdev.go b/internal/ui/ui_notfbdev.go
+index e660897..626b937 100644
+--- a/internal/ui/ui_notfbdev.go
++++ b/internal/ui/ui_notfbdev.go
+@@ -12,7 +12,7 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
+-//go:build !linux || android || nintendosdk || playstation5
++//go:build !linux || android || sailfish || nintendosdk || playstation5
+ 
+ package ui
+ 
+diff --git a/internal/ui/ui_sailfish.go b/internal/ui/ui_sailfish.go
+new file mode 100644
+index 0000000..974cce8
+--- /dev/null
++++ b/internal/ui/ui_sailfish.go
+@@ -0,0 +1,117 @@
++// Copyright 2026 The Ebitengine Authors
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++//go:build linux && sailfish
++
++// The sailfish build tag runs the host-driven (mobile) path on Linux: a native
++// host owns the window, the OpenGL ES context and the frame loop, and drives
++// Ebitengine through mobile/ebitenmobileview, as Android's EbitenView does.
++// OpenGL ES is loaded by dlopen (libGLESv2.so*) exactly as on desktop Linux.
++// The host reports the display; nothing is asked from a window system.
++
++package ui
++
++import (
++	"errors"
++
++	"github.com/hajimehoshi/ebiten/v2/internal/color"
++	"github.com/hajimehoshi/ebiten/v2/internal/graphicsdriver"
++	"github.com/hajimehoshi/ebiten/v2/internal/graphicsdriver/opengl"
++)
++
++func init() {
++	beforeRender = (*UserInterface).takeOverHostGLState
++}
++
++type graphicsDriverCreatorImpl struct {
++	colorSpace color.ColorSpace
++}
++
++func (g *graphicsDriverCreatorImpl) newAuto() (graphicsdriver.Graphics, GraphicsLibrary, error) {
++	graphics, err := g.newOpenGL()
++	return graphics, GraphicsLibraryOpenGL, err
++}
++
++func (g *graphicsDriverCreatorImpl) newOpenGL() (graphicsdriver.Graphics, error) {
++	return opengl.NewGraphics()
++}
++
++func (*graphicsDriverCreatorImpl) newDirectX() (graphicsdriver.Graphics, error) {
++	return nil, errors.New("ui: DirectX is not supported in this environment")
++}
++
++func (*graphicsDriverCreatorImpl) newMetal() (graphicsdriver.Graphics, error) {
++	return nil, errors.New("ui: Metal is not supported in this environment")
++}
++
++func (*graphicsDriverCreatorImpl) newPlayStation5() (graphicsdriver.Graphics, error) {
++	return nil, errors.New("ui: PlayStation 5 is not supported in this environment")
++}
++
++// As on Android, the outside size is in device-independent pixels and the
++// surface in native pixels.
++
++func dipToNativePixels(x float64, scale float64) float64 {
++	return x * scale
++}
++
++func dipFromNativePixels(x float64, scale float64) float64 {
++	return x / scale
++}
++
++// SetDisplayInfo records the size of the display in native pixels and its
++// device scale factor, as the host reports them.
++//
++// SetDisplayInfo is concurrent safe.
++func (u *UserInterface) SetDisplayInfo(width, height int, scale float64) {
++	if scale <= 0 {
++		scale = 1
++	}
++	theDisplayInfo.Store(&displayInfoValues{
++		width:  float64(width),
++		height: float64(height),
++		scale:  scale,
++	})
++}
++
++// refreshDisplayInfo does nothing: the host pushes the display info through
++// SetDisplayInfo.
++func (u *UserInterface) refreshDisplayInfo() {
++}
++
++// takeOverHostGLState runs on the rendering thread before every frame. The
++// host shares its context with Ebitengine and may have bound another
++// framebuffer (Qt Quick's FBO, which can be recreated on a resize) and changed
++// the bindings Ebitengine caches. Taking over re-reads GL_FRAMEBUFFER_BINDING
++// as the screen framebuffer and forgets the cached bindings, but keeps
++// Ebitengine's objects; see opengl.Graphics.TakeOverHostState.
++func (u *UserInterface) takeOverHostGLState() error {
++	select {
++	case <-u.graphicsLibraryInitCh:
++	default:
++		// The driver is not created yet; its initialization reads the state.
++		return nil
++	}
++	if t, ok := u.graphicsDriver.(interface{ TakeOverHostState() error }); ok {
++		return t.TakeOverHostState()
++	}
++	if r, ok := u.graphicsDriver.(interface{ Reset() error }); ok {
++		return r.Reset()
++	}
++	return nil
++}
++
++func (u *UserInterface) RunOnMainThread(f func()) {
++	panic("ui: RunOnMainThread is not supported for this platform")
++}
+diff --git a/internal/ui/ui_vmguest_desktop.go b/internal/ui/ui_vmguest_desktop.go
+index dc0d377..598d5cc 100644
+--- a/internal/ui/ui_vmguest_desktop.go
++++ b/internal/ui/ui_vmguest_desktop.go
+@@ -12,7 +12,7 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
+-//go:build !android && !ios && !js && !nintendosdk && !playstation5
++//go:build !android && !ios && !js && !nintendosdk && !playstation5 && !(linux && sailfish)
+ 
+ // remoteBackend is the headless guest UI backend for virtualization. There is no window, no GPU, and
+ // no internal game loop: the game is driven step by step by the host process over a connection. The
+diff --git a/internal/ui/window_desktop.go b/internal/ui/window_desktop.go
+index 01cbad3..3bd94a3 100644
+--- a/internal/ui/window_desktop.go
++++ b/internal/ui/window_desktop.go
+@@ -12,7 +12,7 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
+-//go:build !android && !ios && !js && !nintendosdk && !playstation5
++//go:build !android && !ios && !js && !nintendosdk && !playstation5 && !(linux && sailfish)
+ 
+ package ui
+ 
+diff --git a/internal/ui/window_glfw.go b/internal/ui/window_glfw.go
+index 69dd373..4dca8df 100644
+--- a/internal/ui/window_glfw.go
++++ b/internal/ui/window_glfw.go
+@@ -12,7 +12,7 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
+-//go:build !android && !ios && !js && !nintendosdk && !playstation5
++//go:build !android && !ios && !js && !nintendosdk && !playstation5 && !(linux && sailfish)
+ 
+ package ui
+ 
+diff --git a/mobile/ebitenmobileview/cgo_mobile.go b/mobile/ebitenmobileview/cgo_mobile.go
+new file mode 100644
+index 0000000..03bfa4c
+--- /dev/null
++++ b/mobile/ebitenmobileview/cgo_mobile.go
+@@ -0,0 +1,26 @@
++// Copyright 2016 Hajime Hoshi
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++//go:build android || ios
++
++package ebitenmobileview
++
++// The cgo preamble lives in a file of its own so that the package builds
++// without cgo on platforms whose host loads the program as a plain executable
++// (linux && sailfish).
++
++// #cgo ios LDFLAGS: -framework UIKit -framework GLKit -framework QuartzCore -framework OpenGLES
++//
++// #include <stdint.h>
++import "C"
+diff --git a/mobile/ebitenmobileview/input.go b/mobile/ebitenmobileview/input.go
+index 50c9f8c..d0b3bdd 100644
+--- a/mobile/ebitenmobileview/input.go
++++ b/mobile/ebitenmobileview/input.go
+@@ -12,7 +12,7 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
+-//go:build android || ios
++//go:build android || ios || (linux && sailfish)
+ 
+ package ebitenmobileview
+ 
+diff --git a/mobile/ebitenmobileview/input_sailfish.go b/mobile/ebitenmobileview/input_sailfish.go
+new file mode 100644
+index 0000000..e62213f
+--- /dev/null
++++ b/mobile/ebitenmobileview/input_sailfish.go
+@@ -0,0 +1,106 @@
++// Copyright 2026 The Ebitengine Authors
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++//go:build linux && sailfish
++
++package ebitenmobileview
++
++import (
++	"github.com/hajimehoshi/ebiten/v2/internal/ui"
++)
++
++// Touch phases of UpdateTouchOnSailfish.
++const (
++	TouchPhaseBegan     = 0
++	TouchPhaseMoved     = 1
++	TouchPhaseEnded     = 2
++	TouchPhaseCancelled = 3
++)
++
++// UpdateTouchOnSailfish reports a touch point of the host view. x and y are in
++// device-independent pixels, relative to the view's top-left corner.
++func UpdateTouchOnSailfish(id int, phase int, x, y float64) {
++	inputMu.Lock()
++	defer inputMu.Unlock()
++	switch phase {
++	case TouchPhaseBegan, TouchPhaseMoved:
++		touches[ui.TouchID(id)] = position{x, y}
++		updateInput(nil)
++	case TouchPhaseEnded, TouchPhaseCancelled:
++		delete(touches, ui.TouchID(id))
++		updateInput(nil)
++	}
++}
++
++// Keys of UpdateKeyOnSailfish. The numbers are the GIFT_KEY_* values of gift's
++// host ABI (sailfish/shim/gift_host.h).
++const (
++	KeyEnter     = 1
++	KeyBackspace = 2
++	KeyDelete    = 3
++	KeyTab       = 4
++	KeyEscape    = 5
++	KeyLeft      = 6
++	KeyRight     = 7
++	KeyUp        = 8
++	KeyDown      = 9
++	KeyHome      = 10
++	KeyEnd       = 11
++	KeyPageUp    = 12
++	KeyPageDown  = 13
++	KeySpace     = 14
++)
++
++var sailfishKeyToUIKey = map[int]ui.Key{
++	KeyEnter:     ui.KeyEnter,
++	KeyBackspace: ui.KeyBackspace,
++	KeyDelete:    ui.KeyDelete,
++	KeyTab:       ui.KeyTab,
++	KeyEscape:    ui.KeyEscape,
++	KeyLeft:      ui.KeyArrowLeft,
++	KeyRight:     ui.KeyArrowRight,
++	KeyUp:        ui.KeyArrowUp,
++	KeyDown:      ui.KeyArrowDown,
++	KeyHome:      ui.KeyHome,
++	KeyEnd:       ui.KeyEnd,
++	KeyPageUp:    ui.KeyPageUp,
++	KeyPageDown:  ui.KeyPageDown,
++	KeySpace:     ui.KeySpace,
++}
++
++// UpdateKeyOnSailfish reports a key of the host going down (pressed) or up,
++// as Android reports KEYCODE_ENTER and the like: the return key of the
++// platform keyboard is a key, not text. Unknown keys are ignored.
++func UpdateKeyOnSailfish(key int, pressed bool) {
++	k, ok := sailfishKeyToUIKey[key]
++	if !ok {
++		return
++	}
++	inputMu.Lock()
++	defer inputMu.Unlock()
++	if pressed {
++		keyPressedTimes[k] = ui.Get().InputTime()
++	} else {
++		setKeyReleased(k)
++	}
++	updateInput(nil)
++}
++
++// AppendRunesOnSailfish reports characters typed outside a text input session,
++// e.g. on a hardware keyboard.
++func AppendRunesOnSailfish(runes []rune) {
++	inputMu.Lock()
++	defer inputMu.Unlock()
++	updateInput(runes)
++}
+diff --git a/mobile/ebitenmobileview/mobile.go b/mobile/ebitenmobileview/mobile.go
+index 730958f..f3e4ba0 100644
+--- a/mobile/ebitenmobileview/mobile.go
++++ b/mobile/ebitenmobileview/mobile.go
+@@ -12,7 +12,7 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
+-//go:build android || ios
++//go:build android || ios || (linux && sailfish)
+ 
+ // Package ebitenmobileview offers functions for OpenGL/Metal view of mobiles.
+ //
+@@ -20,11 +20,6 @@
+ // There is no guarantee of backward compatibility.
+ package ebitenmobileview
+ 
+-// #cgo ios LDFLAGS: -framework UIKit -framework GLKit -framework QuartzCore -framework OpenGLES
+-//
+-// #include <stdint.h>
+-import "C"
+-
+ import (
+ 	"errors"
+ 	"os"
+@@ -108,7 +103,10 @@ func Update() error {
+ 		// On Java and Objective-C, an error is treated just an error or an exception, even if it is ebiten.Termination.
+ 		// There is no way to distinguish it from other errors.
+ 		// Just terminate the application if the error is ebiten.Termination (#3288).
+-		if errors.Is(err, ebiten.Termination) {
++		// A native host that drives the view itself (linux && sailfish) gets the
++		// error and ends its own event loop instead: exiting here would leave
++		// the process from the host's render thread, in the middle of a frame.
++		if errors.Is(err, ebiten.Termination) && exitOnTermination {
+ 			os.Exit(0)
+ 			return nil
+ 		}
+diff --git a/mobile/ebitenmobileview/termination_mobile.go b/mobile/ebitenmobileview/termination_mobile.go
+new file mode 100644
+index 0000000..4dd509e
+--- /dev/null
++++ b/mobile/ebitenmobileview/termination_mobile.go
+@@ -0,0 +1,21 @@
++// Copyright 2026 The Ebitengine Authors
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++//go:build android || ios
++
++package ebitenmobileview
++
++// exitOnTermination reports whether Update ends the process on
++// ebiten.Termination: Java and Objective-C cannot tell it from other errors.
++const exitOnTermination = true
+diff --git a/mobile/ebitenmobileview/textinput_android.go b/mobile/ebitenmobileview/textinput_hostdriver.go
+similarity index 98%
+rename from mobile/ebitenmobileview/textinput_android.go
+rename to mobile/ebitenmobileview/textinput_hostdriver.go
+index 3f25c49..3f00492 100644
+--- a/mobile/ebitenmobileview/textinput_android.go
++++ b/mobile/ebitenmobileview/textinput_hostdriver.go
+@@ -12,6 +12,8 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
++//go:build android || (linux && sailfish)
++
+ package ebitenmobileview
+ 
+ import (
+diff --git a/mobile/ebitenmobileview/view_sailfish.go b/mobile/ebitenmobileview/view_sailfish.go
+new file mode 100644
+index 0000000..59a3a44
+--- /dev/null
++++ b/mobile/ebitenmobileview/view_sailfish.go
+@@ -0,0 +1,43 @@
++// Copyright 2026 The Ebitengine Authors
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++//go:build linux && sailfish
++
++package ebitenmobileview
++
++import (
++	"github.com/hajimehoshi/ebiten/v2/internal/ui"
++)
++
++// exitOnTermination reports whether Update ends the process on
++// ebiten.Termination. The host gets the error back; see Update.
++const exitOnTermination = false
++
++// SetDisplayInfo reports the size of the display in native pixels and its
++// device scale factor. The host calls it before the first Layout and whenever
++// the display changes.
++//
++// SetDisplayInfo is concurrent safe.
++func SetDisplayInfo(width, height int, scale float64) {
++	ui.Get().SetDisplayInfo(width, height, scale)
++}
++
++// SetSurfaceSize reports the size of the framebuffer Update renders into, in
++// pixels. Without it, the size is derived from the view's size in
++// device-independent pixels and the device scale factor.
++//
++// SetSurfaceSize is concurrent safe.
++func SetSurfaceSize(width, height int) {
++	ui.Get().SetSurfaceSize(width, height)
++}
+diff --git a/mobile/impl_mobile.go b/mobile/impl_mobile.go
+index d8290d4..57f7ae2 100644
+--- a/mobile/impl_mobile.go
++++ b/mobile/impl_mobile.go
+@@ -12,7 +12,7 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
+-//go:build android || ios
++//go:build android || ios || (linux && sailfish)
+ 
+ package mobile
+ 
+diff --git a/mobile/impl_notmobile.go b/mobile/impl_notmobile.go
+index 948e9bd..7f780a9 100644
+--- a/mobile/impl_notmobile.go
++++ b/mobile/impl_notmobile.go
+@@ -12,7 +12,7 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
+-//go:build !android && !ios
++//go:build !android && !ios && !(linux && sailfish)
+ 
+ package mobile
+ 
+diff --git a/run_mobile.go b/run_mobile.go
+index 7f314f3..9b4da45 100644
+--- a/run_mobile.go
++++ b/run_mobile.go
+@@ -12,7 +12,7 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
+-//go:build android || ios
++//go:build android || ios || (linux && sailfish)
+ 
+ package ebiten
+ 
