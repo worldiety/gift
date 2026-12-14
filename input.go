@@ -1776,6 +1776,36 @@ func (a *App) updateHover(p *pointer) {
 	}
 }
 
+// Cursor returns the shape the mouse pointer should have: that of the node
+// holding the press of the mouse, otherwise that of the node under it; see
+// [Element.Cursor]. A backend that can change the pointer's shape asks once a
+// tick, after [App.Update]. Without a mouse, or over nothing that declares
+// one, it is [CursorDefault].
+//
+// The node holding the press wins so that a selection dragged out of a text
+// field keeps the I-beam when it leaves the field, as it does everywhere else.
+func (a *App) Cursor() Cursor {
+	for i := range a.in.pointers {
+		p := &a.in.pointers[i]
+		if !p.active || p.kind != PointerMouse {
+			continue
+		}
+		h := p.over
+		if !p.capture.IsZero() {
+			h = p.capture
+		}
+		if h.IsZero() || !a.store.Valid(h) {
+			return CursorDefault
+		}
+		nd := a.data(h)
+		if nd.ia.Disabled {
+			return CursorDefault
+		}
+		return nd.cursor
+	}
+	return CursorDefault
+}
+
 // clearHover drops the hover of p without looking for a new target. It is
 // what a cancelled or departed pointer needs.
 func (a *App) clearHover(p *pointer) {

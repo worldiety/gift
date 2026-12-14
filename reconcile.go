@@ -199,6 +199,7 @@ func (a *App) applyElement(h scene.Handle, nd *nodeData, desc childDesc, owner *
 	a.applyKeyFallback(nd, desc.elem.KeyFallback)
 	nd.preservesFocus = desc.elem.PreservesFocus
 	nd.multiTouch = desc.elem.MultiTouch
+	nd.cursor = desc.elem.Cursor
 	nd.obstructs = desc.elem.Obstructs
 	// "The last one built wins" is what [Element.Obstructs] promises, and the
 	// last one built is not necessarily one anybody can see: a

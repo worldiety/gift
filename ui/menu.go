@@ -594,6 +594,7 @@ func (b menuButton) Build(*gift.BuildContext) gift.Element {
 		Key:        "ui.menuButton",
 		Label:      b.name,
 		Layouter:   anchorLayout{},
+		Painter:    n,
 		Interactor: n,
 		Focusable:  true,
 		Disabled:   b.disabled,
@@ -607,6 +608,31 @@ func (b menuButton) Build(*gift.BuildContext) gift.Element {
 }
 
 type menuButtonNode struct{ b menuButton }
+
+// Paint draws the label and over it a shade while the mouse is over it or
+// the menu is open, so that the label answers the mouse as a [ButtonView]
+// does. The shade is the one of a highlighted row of the menu, at half its
+// strength while only hovered. It goes over the label and not under it,
+// because a label that brings its own background, as a label that looks like
+// a button does, would hide it.
+func (n *menuButtonNode) Paint(ctx *gift.PaintContext) {
+	ctx.PaintChildren()
+	ia := ctx.Interaction()
+	if ia.Disabled {
+		return
+	}
+	var alpha float32
+	switch {
+	case n.b.open || ia.Pressed:
+		alpha = 0.1
+	case ia.Hover:
+		alpha = 0.05
+	default:
+		return
+	}
+	ctx.Add(render.Op{Kind: render.OpFillRoundRect, Bounds: ctx.Bounds(),
+		Color: ResolveColor(Fade(ColorLabel, alpha)), CornerRadius: defaultButtonRadius})
+}
 
 func (n *menuButtonNode) HandleEvent(ctx *gift.EventContext, e gift.Event) bool {
 	st := n.b.st
