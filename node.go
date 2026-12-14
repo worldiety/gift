@@ -118,6 +118,9 @@ type nodeData struct {
 	// multiTouch mirrors [Element.MultiTouch].
 	multiTouch bool
 
+	// cursor mirrors [Element.Cursor].
+	cursor Cursor
+
 	// presents says this node has an entry in the top layer; see
 	// [Element.Overlay].
 	presents bool
@@ -236,6 +239,7 @@ func (nd *nodeData) release() {
 	// tracking.
 	nd.retained = nil
 	nd.multiTouch = false
+	nd.cursor = CursorDefault
 	nd.presents = false
 	nd.ia = Interaction{}
 	nd.flex = 0

@@ -3445,6 +3445,11 @@
             "synopsis": "ContextMenuAt reports a click of the secondary mouse button at pos: an EventContextMenu for the node under it, bubbling to its ancestors."
           },
           {
+            "name": "Cursor",
+            "signature": "Cursor() Cursor",
+            "synopsis": "Cursor returns the shape the mouse pointer should have: that of the node holding the press of the mouse, otherwise that of the node under it; see Element.Cursor."
+          },
+          {
             "name": "Density",
             "signature": "Density() float32",
             "synopsis": "Density returns the device density in force: an integer of at least one, or a multiple of DensityStep where the density was chosen."
@@ -3939,6 +3944,12 @@
         "constructors": [],
         "methods": []
       },
+      "Cursor": {
+        "synopsis": "Cursor is the shape of the mouse pointer; see Element.Cursor.",
+        "decl": "type Cursor uint8",
+        "constructors": [],
+        "methods": []
+      },
       "Diagnostics": {
         "synopsis": "Diagnostics is a snapshot of the frame path counters.",
         "decl": "type Diagnostics struct {\n\tFrames           uint64\n\tUpdates          uint64\n\tBuilds           uint64\n\tLayouts          uint64\n\tPaintedNodes     uint64\n\tPaintedOps       uint64\n\tLiveNodes        uint64\n\tLiveScopes       uint64\n\tOverflowNodes    uint64\n\tHitTests         uint64\n\tInputEvents      uint64\n\tScrolls          uint64\n\tDiscardedTouches uint64\n\tRunesTyped       uint64\n\tTextReplacements uint64\n\tBackRequests     uint64\n\tKeyRepeats       uint64\n\tAnimations       uint64\n\tAnimating        bool\n\tOverflowExtent   float32\n}",
@@ -4015,7 +4026,7 @@
       },
       "Element": {
         "synopsis": "Element is the description of one retained node.",
-        "decl": "type Element struct {\n\tKey                string\n\tLabel              string\n\tLayouter           Layouter\n\tPainter            Painter\n\tChildren           []View\n\tFlex               float32\n\tInteractor         Interactor\n\tDropTarget         Interactor\n\tFocusable          bool\n\tDisabled           bool\n\tObstructs          bool\n\tClip               bool\n\tClipRadius         float32\n\tClipBleedsSafeArea bool\n\tTransform          *geom.Affine2D\n\tScroll             *ScrollSpec\n\tHidden             bool\n\tLayer              bool\n\tFocusTrap          bool\n\tTransition         TransitionSpec\n\tKeyFallback        bool\n\tOverlay            View\n\tOverlayExit        time.Duration\n\tMultiTouch         bool\n\tPreservesFocus     bool\n\tBack               BackHandler\n}",
+        "decl": "type Element struct {\n\tKey                string\n\tLabel              string\n\tLayouter           Layouter\n\tPainter            Painter\n\tChildren           []View\n\tFlex               float32\n\tInteractor         Interactor\n\tDropTarget         Interactor\n\tFocusable          bool\n\tDisabled           bool\n\tObstructs          bool\n\tClip               bool\n\tClipRadius         float32\n\tClipBleedsSafeArea bool\n\tTransform          *geom.Affine2D\n\tScroll             *ScrollSpec\n\tHidden             bool\n\tLayer              bool\n\tFocusTrap          bool\n\tTransition         TransitionSpec\n\tKeyFallback        bool\n\tOverlay            View\n\tOverlayExit        time.Duration\n\tCursor             Cursor\n\tMultiTouch         bool\n\tPreservesFocus     bool\n\tBack               BackHandler\n}",
         "constructors": [],
         "methods": []
       },

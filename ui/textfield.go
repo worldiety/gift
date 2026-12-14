@@ -104,8 +104,12 @@ var (
 	defaultFieldBackground = ColorControl
 	defaultFieldBorder     = Border{Width: 1, Color: ColorSeparator}
 	defaultFieldFocusRing  = Border{Width: 2, Color: ColorAccent}
-	defaultFieldRadius     = float32(6)
-	defaultFieldPadding    = geom.Insets{Top: 5, Right: 8, Bottom: 5, Left: 8}
+	// defaultFieldHoverBorder is the colour of the border of a field under
+	// the mouse: darker than the hairline at rest, so that a field answers
+	// the mouse as a button does, without taking a colour that means more.
+	defaultFieldHoverBorder = ColorSecondaryLabel
+	defaultFieldRadius      = float32(6)
+	defaultFieldPadding     = geom.Insets{Top: 5, Right: 8, Bottom: 5, Left: 8}
 
 	// defaultSelectionColor is the highlight behind selected text.
 	//
@@ -364,6 +368,7 @@ func (v TextFieldView) Build(bc *gift.BuildContext) gift.Element {
 	if v.hasFocusRing {
 		n.focusRing = resolveBorder(v.focusRing)
 	}
+	n.hoverBorder = ResolveColor(defaultFieldHoverBorder)
 	n.phReq = text.Request{Text: v.placeholder, Font: n.req.Font, Size: size, MaxWidth: geom.Unbounded()}
 
 	return gift.Element{
@@ -381,6 +386,7 @@ func (v TextFieldView) Build(bc *gift.BuildContext) gift.Element {
 		Interactor: n,
 		Focusable:  !v.disabled,
 		Disabled:   v.disabled,
+		Cursor:     gift.CursorText,
 		// Always clipped. The text scrolls inside the field, so the part that
 		// is scrolled out is by definition outside the bounds, and a field
 		// that did not clip would paint it across its neighbours.
@@ -418,7 +424,7 @@ type textFieldNode struct {
 	placeholder string
 
 	fg, placeholderFG, selectionBG, caretColor Color
-	disabledFG, disabledBG                     Color
+	disabledFG, disabledBG, hoverBorder        Color
 	focusRing                                  Border
 
 	onChange func(string)
@@ -785,9 +791,27 @@ func (n *textFieldNode) Paint(ctx *gift.PaintContext) {
 	n.paintContent(ctx, b, ia)
 	ctx.PopClip()
 
+	paintFieldBorder(ctx, st, b, ia, n.hoverBorder, n.focusRing)
+}
+
+// paintFieldBorder draws the border of a text field or area, darker under the
+// mouse, and the focus ring while it holds the focus.
+//
+// # Why the ring follows Focused and not FocusVisible
+//
+// A button that was clicked has done its work, and a ring left on it is noise;
+// see [gift.Interaction.FocusVisible]. A field that was clicked has not: it
+// is now where the keys go, and that is worth showing until the focus leaves.
+// Browsers make the same exception, and :focus-visible matches a text input
+// however it got the focus. The caret alone is not enough, because it blinks
+// and is one point wide.
+func paintFieldBorder(ctx *gift.PaintContext, st styleSpec, b geom.Rect, ia gift.Interaction, hover Color, ring Border) {
+	if ia.Hover && !ia.Focused && !ia.Disabled && st.border.Width > 0 {
+		st.border.Color = hover
+	}
 	paintBorder(ctx, st, b)
-	if ia.FocusVisible && !ia.Disabled && n.focusRing.IsVisible() {
-		paintBorder(ctx, styleSpec{border: n.focusRing, radius: focusRingRadius(st.radius)}, focusRingRect(b))
+	if ia.Focused && !ia.Disabled && ring.IsVisible() {
+		paintBorder(ctx, styleSpec{border: ring, radius: focusRingRadius(st.radius)}, focusRingRect(b))
 	}
 }
 

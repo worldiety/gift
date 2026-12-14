@@ -431,6 +431,12 @@ type Element struct {
 	// a node that is unmounted or hidden is removed at once regardless.
 	OverlayExit time.Duration
 
+	// Cursor is the shape of the mouse pointer while it is over this node,
+	// or while this node holds the press of the mouse; see [App.Cursor]. The
+	// zero value is the platform's arrow. A disabled node shows the arrow,
+	// whatever it declares.
+	Cursor Cursor
+
 	// MultiTouch declares that this node, and every node inside it, takes
 	// further fingers while one is already down.
 	//
@@ -490,3 +496,14 @@ type Element struct {
 type BuildContext struct {
 	app *App
 }
+
+// Cursor is the shape of the mouse pointer; see [Element.Cursor].
+type Cursor uint8
+
+const (
+	// CursorDefault is the platform's arrow.
+	CursorDefault Cursor = iota
+	// CursorText is the I-beam over text that can be typed into or selected,
+	// which tells a mouse user that a click places the caret there.
+	CursorText
+)

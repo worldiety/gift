@@ -708,6 +708,9 @@ type game struct {
 	rec *metrics.Recorder
 	log *slog.Logger
 
+	// cursor is the shape last given to Ebitengine; see [game.applyCursor].
+	cursor gift.Cursor
+
 	onUpdate func() error
 	input    *inputBridge
 
@@ -1024,6 +1027,7 @@ func (g *game) Update() error {
 
 	err := g.app.Update(geom.Sz(float32(g.vw), float32(g.vh)))
 	g.answerDrops()
+	g.applyCursor()
 	backBusy := false
 	if err == nil {
 		// What the platform's back action would do on the tree just built;
@@ -1055,6 +1059,22 @@ func (g *game) Update() error {
 	}
 	g.logGlassLevel()
 	return err
+}
+
+// applyCursor gives the mouse pointer the shape of what it is over; see
+// [gift.App.Cursor]. Only a change reaches Ebitengine, which would otherwise
+// ask the window system for the same shape in every tick.
+func (g *game) applyCursor() {
+	c := g.app.Cursor()
+	if c == g.cursor {
+		return
+	}
+	g.cursor = c
+	shape := eb.CursorShapeDefault
+	if c == gift.CursorText {
+		shape = eb.CursorShapeText
+	}
+	eb.SetCursorShape(shape)
 }
 
 // logGlassLevel reports an adaptive quality change through the configured

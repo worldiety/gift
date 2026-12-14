@@ -161,6 +161,7 @@ func (v TextAreaView) Build(*gift.BuildContext) gift.Element {
 	if v.hasFocusRing {
 		n.focusRing = resolveBorder(v.focusRing)
 	}
+	n.hoverBorder = ResolveColor(defaultFieldHoverBorder)
 
 	name := v.name
 	if name == "" {
@@ -175,6 +176,7 @@ func (v TextAreaView) Build(*gift.BuildContext) gift.Element {
 		Label:      name,
 		Focusable:  !v.disabled,
 		Disabled:   v.disabled,
+		Cursor:     gift.CursorText,
 		Clip:       true,
 	}
 }
@@ -195,9 +197,9 @@ type textAreaNode struct {
 
 	placeholder string
 
-	fg, placeholderFG, selectionBG, caretColor Color
-	disabledFG, disabledBG, indicator          Color
-	focusRing                                  Border
+	fg, placeholderFG, selectionBG, caretColor     Color
+	disabledFG, disabledBG, indicator, hoverBorder Color
+	focusRing                                      Border
 
 	onChange func(string)
 	onSubmit func(string)
@@ -409,10 +411,7 @@ func (n *textAreaNode) Paint(ctx *gift.PaintContext) {
 	n.paintContent(ctx, b, ia)
 	ctx.PopClip()
 	n.paintIndicator(ctx, b, box)
-	paintBorder(ctx, st, b)
-	if ia.FocusVisible && !ia.Disabled && n.focusRing.IsVisible() {
-		paintBorder(ctx, styleSpec{border: n.focusRing, radius: focusRingRadius(st.radius)}, focusRingRect(b))
-	}
+	paintFieldBorder(ctx, st, b, ia, n.hoverBorder, n.focusRing)
 }
 
 func (n *textAreaNode) paintContent(ctx *gift.PaintContext, b geom.Rect, ia gift.Interaction) {
